@@ -26,11 +26,11 @@
 | #36 | [NFR] 预约并发与性能验证 | v0.2 | US-03、US-08 | REQ-08 |
 | #37 | [NFR] 个人隐私保护与信息复用边界 | v0.3 | US-02、US-20、US-21 | REQ-03、REQ-12 |
 | #38 | [NFR] 可用性与外部依赖容错 | v0.3 | US-17、US-23 | REQ-10、REQ-13 |
-| #46 | 平台账号与角色治理 | v0.3（组织者资格授予随 #16 在 v0.1 生效） | US-27 | REQ-21、REQ-06 |
+| #49 | 平台账号与角色治理 | v0.3（组织者资格授予随 #16 在 v0.1 生效） | US-27 | REQ-21、REQ-06 |
 
 ## 2. 统一约定
 
-- 标签：`type:story`（全部 20 条），非功能类另加 `type:nfr`，版本 `version:v0.1` / `version:v0.2` / `version:v0.3`。
+- 标签：`type:story`（全部 21 条），非功能类另加 `type:nfr`，版本 `version:v0.1` / `version:v0.2` / `version:v0.3`。
 - 每条 Issue 正文顶部固定写一段用户故事：`作为<角色>，我想<目标>，以便<价值>。`，与本文档第 3 节各节一致。
 - 固定评审人：罗强（`LQ-2005`），评审在对应 PR 上进行。
 - 上游：Issue #12、`docs/requirements/user-stories.md`、`docs/research/findings.md`（Issue #11）。
@@ -258,7 +258,7 @@
 4. Given GitHub 授权回调超过 10 秒，When 用户返回平台，Then 提示授权超时并可重试，不创建残缺账号。
 5. Given 邮件队列积压超过阈值，When 访问健康检查接口，Then 返回降级状态而不是正常。
 
-### Issue #46 平台账号与角色治理（v0.3）
+### Issue #49 平台账号与角色治理（v0.3）
 
 关联：US-27、REQ-21、REQ-06、F-11（A1-Q9）
 
