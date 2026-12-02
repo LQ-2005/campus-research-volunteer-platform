@@ -1,0 +1,139 @@
+@startuml use-case
+title 研愿：校园调研与志愿活动平台 用例图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam padding 2
+skinparam nodesep 12
+skinparam ranksep 25
+
+skinparam usecase {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+skinparam actor {
+  BorderColor #555555
+}
+skinparam package {
+  BackgroundColor #FAF7F1
+  BorderColor #C9B99B
+}
+
+left to right direction
+
+' ===== 主要参与者（自上而下与右侧分组对应）=====
+actor "未注册用户" as Guest
+actor "参与者" as Participant
+actor "组织者" as Organizer
+actor "平台运营者" as Operator
+
+' ===== 次要参与者（外部系统）=====
+actor "GitHub OAuth" as Github <<外部系统>>
+actor "第三方邮件服务" as Mail <<外部系统>>
+actor "外部问卷平台" as Survey <<外部系统>>
+
+rectangle "研愿：校园调研与志愿活动平台" {
+
+  package "注册与登录" {
+    usecase "UC-01 注册平台账号" as UC01
+    usecase "UC-02 登录系统" as UC02
+  }
+
+  package "参与者能力" {
+    usecase "UC-03 维护个人偏好档案" as UC03
+    usecase "UC-04 浏览与筛选活动" as UC04
+    usecase "UC-05 查看活动详情" as UC05
+    usecase "UC-06 查看匹配推荐" as UC06
+    usecase "UC-07 报名参与活动" as UC07
+    usecase "UC-08 拦截时段冲突报名" as UC08
+    usecase "UC-09 取消报名" as UC09
+    usecase "UC-10 加入候补队列" as UC10
+    usecase "UC-11 接受定向邀请" as UC11
+    usecase "UC-12 填写外部问卷" as UC12
+    usecase "UC-13 查看报名状态与参与记录" as UC13
+    usecase "UC-14 接收站内通知" as UC14
+    usecase "UC-15 在活动详情页提问并查看回答" as UC15
+    usecase "UC-16 举报异常活动" as UC16
+  }
+
+  package "组织者能力" {
+    usecase "UC-17 发布调研或志愿活动" as UC17
+    usecase "UC-18 发布外部问卷入口" as UC18
+    usecase "UC-19 变更或撤销活动" as UC19
+    usecase "UC-20 查看报名名单" as UC20
+    usecase "UC-21 使用匿名候选池发起邀请" as UC21
+    usecase "UC-22 登记到场并确认活动完成" as UC22
+  }
+
+  package "平台运营能力" {
+    usecase "UC-23 审核活动发布" as UC23
+    usecase "UC-24 处理举报" as UC24
+    usecase "UC-25 查看运营统计" as UC25
+    usecase "UC-26 导出名单并留痕" as UC26
+    usecase "UC-27 管理用户账号" as UC27
+  }
+}
+
+' ===== 参与者与用例的关联 =====
+' 连线配色：未注册用户=灰、参与者=蓝、组织者=绿、平台运营者=紫、外部系统=灰虚线
+Guest --> UC01 #7F8C8D
+
+Participant --> UC02 #2E86C1
+Participant --> UC03 #2E86C1
+Participant --> UC04 #2E86C1
+Participant --> UC05 #2E86C1
+Participant --> UC06 #2E86C1
+Participant --> UC07 #2E86C1
+Participant --> UC09 #2E86C1
+Participant --> UC10 #2E86C1
+Participant --> UC11 #2E86C1
+Participant --> UC12 #2E86C1
+Participant --> UC13 #2E86C1
+Participant --> UC14 #2E86C1
+Participant --> UC15 #2E86C1
+Participant --> UC16 #2E86C1
+
+' 组织者继承参与者的全部用例，不逐条重复连线
+Participant <|-- Organizer #27AE60
+
+Organizer --> UC17 #27AE60
+Organizer --> UC18 #27AE60
+Organizer --> UC19 #27AE60
+Organizer --> UC20 #27AE60
+Organizer --> UC21 #27AE60
+Organizer --> UC22 #27AE60
+
+Operator --> UC02 #8E44AD
+Operator --> UC04 #8E44AD
+Operator --> UC05 #8E44AD
+Operator --> UC23 #8E44AD
+Operator --> UC24 #8E44AD
+Operator --> UC25 #8E44AD
+Operator --> UC26 #8E44AD
+Operator --> UC27 #8E44AD
+
+' ===== 用例之间的关系 =====
+UC07 ..> UC08 : <<include>> #B7950B
+
+' ===== 与外部系统的交互 =====
+UC02 ..> Github #95A5A6
+UC14 ..> Mail #95A5A6
+UC12 ..> Survey #95A5A6
+
+legend bottom
+  **系统边界**：研愿：校园调研与志愿活动平台
+  **主要参与者**：未注册用户、参与者、组织者、平台运营者
+  **次要参与者**：GitHub OAuth（登录）、第三方邮件服务（通知）、外部问卷平台（b 类问卷跳转）
+  角色是能力的集合，不是互斥身份；组织者通过泛化继承参与者全部用例，但不能导出名单（导出仅运营者，UC-26）。
+  未注册用户仅可注册；已注册参与者、组织者和平台运营者登录后可浏览与查看详情。
+  平台运营者仅额外关联 UC-04、UC-05，不继承报名、取消或候补能力。
+  **连线**：<color:#7F8C8D>■ 未注册用户</color>　<color:#2E86C1>■ 参与者</color>　<color:#27AE60>■ 组织者</color>　<color:#8E44AD>■ 平台运营者</color>　<color:#95A5A6>┄ 外部系统</color>　<color:#B7950B>┄ include</color>
+  SRS v1.0 · UC-01 ~ UC-27 · REQ-01 ~ REQ-21 · US-01 ~ US-27
+endlegend
+
+@enduml
