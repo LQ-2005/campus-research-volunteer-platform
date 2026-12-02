@@ -98,10 +98,9 @@ Participant --> UC14 #2E86C1
 Participant --> UC15 #2E86C1
 Participant --> UC16 #2E86C1
 
-Organizer --> UC02 #27AE60
-Organizer --> UC14 #27AE60
-Organizer --> UC15 #27AE60
-Organizer --> UC16 #27AE60
+' 组织者继承参与者的全部用例，不逐条重复连线
+Participant <|-- Organizer #27AE60
+
 Organizer --> UC17 #27AE60
 Organizer --> UC18 #27AE60
 Organizer --> UC19 #27AE60
@@ -110,6 +109,8 @@ Organizer --> UC21 #27AE60
 Organizer --> UC22 #27AE60
 
 Operator --> UC02 #8E44AD
+Operator --> UC04 #8E44AD
+Operator --> UC05 #8E44AD
 Operator --> UC23 #8E44AD
 Operator --> UC24 #8E44AD
 Operator --> UC25 #8E44AD
@@ -128,8 +129,9 @@ legend bottom
   **系统边界**：研愿：校园调研与志愿活动平台
   **主要参与者**：未注册用户、参与者、组织者、平台运营者
   **次要参与者**：GitHub OAuth（登录）、第三方邮件服务（通知）、外部问卷平台（b 类问卷跳转）
-  角色是能力的集合，不是互斥身份；组织者可参与活动，但不能导出名单（导出仅运营者，UC-26）。
+  角色是能力的集合，不是互斥身份；组织者通过泛化继承参与者全部用例，但不能导出名单（导出仅运营者，UC-26）。
   未注册用户仅可注册与登录，浏览与查看详情均需登录。
+  平台运营者仅额外关联 UC-04、UC-05，不继承报名、取消或候补能力。
   **连线**：<color:#7F8C8D>■ 未注册用户</color>　<color:#2E86C1>■ 参与者</color>　<color:#27AE60>■ 组织者</color>　<color:#8E44AD>■ 平台运营者</color>　<color:#95A5A6>┄ 外部系统</color>　<color:#B7950B>┄ include</color>
   SRS v1.0 · UC-01 ~ UC-27 · REQ-01 ~ REQ-21 · US-01 ~ US-27
 endlegend
