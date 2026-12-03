@@ -1,0 +1,58 @@
+@startuml state-application
+title 报名记录 C10 状态图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 待确认 : 审核确认模式提交 / 预占名额
+[*] --> 已确认 : 直接确认、接受邀请或候补补位 / 占用名额
+
+state "待确认" as Pending
+state "已确认" as Confirmed
+state "已拒绝" as Rejected
+state "已过期" as Expired
+state "已取消" as Cancelled
+state "已完成" as Completed
+state "缺席" as Absent
+state "已失效" as Invalidated
+
+Pending --> Confirmed : 组织者确认 / 预占转占用
+Pending --> Rejected : 组织者拒绝 / 释放名额
+Pending --> Expired : 超过确认时限 / 释放名额并顺延候补
+Pending --> Cancelled : 参与者撤销申请 / 释放名额
+
+Confirmed --> Cancelled : 活动开始前取消 / 释放名额并触发 UC-10
+Confirmed --> Completed : 组织者登记到场并确认完成
+Confirmed --> Absent : 组织者完成确认且未登记到场
+Confirmed --> Invalidated : 活动撤销或违规下架 / 保留历史并标注失效
+
+Rejected --> [*]
+Expired --> [*]
+Cancelled --> [*]
+Completed --> [*]
+Absent --> [*]
+Invalidated --> [*]
+
+note right of Pending
+  Pending 表示名额已预占，不是“等待支付”。
+  拒绝、超时、取消均必须释放且只能释放一次。
+end note
+
+note bottom of Confirmed
+  已确认报名在活动开始后不允许参与者自行取消；
+  到场与完成属于 UC-22，b 类外部问卷不进入 Completed/Absent。
+end note
+
+legend bottom
+  关联：REQ-08、REQ-09、REQ-11、REQ-12、REQ-16、REQ-17、REQ-20；
+  UC-07、UC-09、UC-10、UC-11、UC-13、UC-19、UC-20、UC-22。
+endlegend
+
+@enduml

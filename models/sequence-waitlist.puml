@@ -1,0 +1,72 @@
+@startuml sequence-waitlist
+title UC-10 加入候补队列与自动补位顺序图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam BoxPadding 10
+
+autonumber
+
+actor "候补参与者" as User
+boundary "报名与候补界面" as UI
+control "候补服务" as WaitlistService
+control "取消报名服务" as CancellationService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+User -> UI : 在“名额已满”提示中选择加入候补
+UI -> WaitlistService : 加入候补(机会)
+activate WaitlistService
+WaitlistService -> DB : 检查是否重复并写入候补序号
+DB --> WaitlistService : 返回排队序号
+WaitlistService --> UI : 返回可见序号
+UI --> User : 展示“候补中”和序号
+deactivate WaitlistService
+
+note over UI, DB
+  以下由 UC-09 取消报名或名额释放事件触发；
+  本图的主用例仍是 UC-10。
+end note
+
+CancellationService -> WaitlistService : 发布“名额已释放”事务事件
+activate WaitlistService
+
+loop 队列中仍有候补者且存在可用名额
+  WaitlistService -> DB : 读取首位候补并复核资格与时段冲突
+  DB --> WaitlistService : 返回候选人与复核数据
+
+  alt 资格不符、时段冲突或确认超时
+    WaitlistService -> DB : 记录顺延原因并移动到下一顺位
+    DB --> WaitlistService : 已顺延
+  else 符合补位条件
+    WaitlistService -> DB : 条件占用名额并更新候补状态
+    DB --> WaitlistService : 返回原子更新结果
+
+    alt 直接确认模式
+      WaitlistService -> DB : 报名转为“已确认”
+    else 审核确认模式
+      WaitlistService -> DB : 预占名额，报名转为“待确认”
+    end
+    DB --> WaitlistService : 补位结果
+  end
+end
+
+WaitlistService -> NotificationService : 生成补位、顺延或空余名额通知
+activate NotificationService
+NotificationService -> DB : 在同一业务事务写入站内通知
+DB --> NotificationService : 已写入
+NotificationService --> WaitlistService : 通知已记录
+deactivate NotificationService
+
+deactivate WaitlistService
+
+legend bottom
+  对应用例：UC-10 加入候补队列。
+  覆盖异常：重复入队、主动退出、资格或时段不符、首位未确认、名额再次被占用。
+  关联需求：REQ-08、REQ-09、REQ-20；取消事件来源见 UC-09。
+endlegend
+
+@enduml

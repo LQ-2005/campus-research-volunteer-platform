@@ -6,7 +6,7 @@
 
 ## 项目状态
 
-- 当前阶段：教师已审核通过，第 10 周调研检查点进行中
+- 当前阶段：第 12 周分析建模，SRS v1.0 已冻结需求基线
 - 产品定位：校园调研与志愿活动统一匹配平台
 - 首个里程碑：`v0.1` 参与机会与参与偏好
 - 外部集成点：GitHub OAuth、第三方邮件通知服务
@@ -157,3 +157,6 @@
 - [团队角色与协作机制](docs/02-team-and-collaboration.md)
 - [访谈与问卷提纲](docs/research/interview-guide.md)
 - [选题 Issue 模板](.github/ISSUE_TEMPLATE/topic-selection.md)
+- [第 12 周分析模型索引](docs/requirements/analysis-model-index.md)
+- [分析类 CRC 卡](docs/requirements/crc-cards.md)
+- [需求与模型追溯矩阵](docs/requirements/traceability.md)

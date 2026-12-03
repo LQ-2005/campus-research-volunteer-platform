@@ -1,0 +1,55 @@
+@startuml state-opportunity
+title 参与机会 C06 状态图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 草稿 : 组织者创建机会
+
+state "草稿" as Draft
+state "待审核" as PendingReview
+state "已驳回" as Rejected
+state "招募中" as Recruiting
+state "进行中" as InProgress
+state "已结束" as Ended
+state "已撤销" as Withdrawn
+
+Draft --> PendingReview : 提交发布 / 校验模板必填字段
+PendingReview --> Recruiting : 审核通过 / 进入公开列表
+PendingReview --> Rejected : 审核驳回 / 记录原因
+Rejected --> Draft : 组织者修改后重提
+
+Recruiting --> InProgress : 到达开始时间
+Recruiting --> Withdrawn : 组织者撤销或运营者下架 / 保留记录
+InProgress --> Ended : 到达结束时间并完成确认
+InProgress --> Withdrawn : 违规下架 / 参与记录标记已失效
+
+Ended --> [*]
+Withdrawn --> [*]
+
+note right of PendingReview
+  异常路径：
+  信息不全或高度相似时进入已驳回；
+  驳回不是终态，允许修改后重新提交。
+end note
+
+note right of Recruiting
+  发布后可变更标题、时段、资格与名额。
+  变更不得破坏已确认报名的名额一致性；
+  撤销时保留历史记录。
+end note
+
+legend bottom
+  关联：REQ-01、REQ-02、REQ-08、REQ-11、REQ-18；
+  UC-04、UC-05、UC-17、UC-18、UC-19、UC-23、UC-24。
+  状态图只表达 C06 的活动生命周期，报名状态见 `state-application`。
+endlegend
+
+@enduml

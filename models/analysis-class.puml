@@ -1,0 +1,281 @@
+@startuml analysis-class
+title 研愿：校园调研与志愿活动平台 分析类图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam nodesep 20
+skinparam ranksep 28
+skinparam class {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+skinparam package {
+  BackgroundColor #FAF7F1
+  BorderColor #C9B99B
+}
+
+package "账号与参与资格" {
+  class "用户账号\n[C01]" as Account {
+    + 账号标识
+    + 账号状态
+    + 联系方式
+    + 档案完成状态
+    + 注册()
+    + 登录()
+    + 校验可用性()
+  }
+
+  class "角色与资格\n[C02]" as RoleAssignment {
+    + 角色类型
+    + 授予状态
+    + 生效时间
+    + 授予()
+    + 收回()
+  }
+
+  class "参与者档案\n[C03]" as ParticipantProfile {
+    + 年级
+    + 专业
+    + 兴趣标签
+    + 技能标签
+    + 维护()
+    + 判断资格()
+  }
+
+  class "可参与时段\n[C04]" as AvailabilityWindow {
+    + 起始时间
+    + 结束时间
+    + 是否可用
+    + 判断重叠()
+  }
+
+  class "组织者资格申请\n[C05]" as OrganizerApplication {
+    + 申请状态
+    + 申请说明
+    + 审核结论
+    + 提交()
+    + 审核()
+  }
+
+  class "第三方身份绑定\n[C23]" as OAuthIdentity {
+    + 提供方
+    + 外部身份标识
+    + 绑定状态
+    + 建立绑定()
+    + 校验绑定()
+  }
+}
+
+package "参与机会与报名" {
+  class "参与机会\n[C06]" as Opportunity {
+    + 机会类型
+    + 标题
+    + 发布状态
+    + 名额容量
+    + 报名确认模式
+    + 发布()
+    + 变更()
+    + 撤销()
+  }
+
+  class "机会模板\n[C07]" as OpportunityTemplate {
+    + 必填字段
+    + 报名必填项
+    + 披露字段
+    + 候选池开关
+    + 校验完整性()
+    + 生成报名要求()
+  }
+
+  class "机会时段\n[C08]" as OpportunitySchedule {
+    + 开始时间
+    + 结束时间
+    + 地点
+    + 时长
+    + 判断冲突()
+  }
+
+  class "外部问卷入口\n[C09]" as ExternalSurveyEntry {
+    + 链接
+    + 目标人群
+    + 截止时间
+    + 校验可访问性()
+    + 跳转()
+  }
+
+  class "报名记录\n[C10]" as Application {
+    + 报名状态
+    + 提交时信息快照
+    + 提交时间
+    + 提交()
+    + 确认()
+    + 拒绝()
+    + 取消()
+    + 标记超时()
+  }
+
+  class "定向邀请\n[C11]" as Invitation {
+    + 邀请状态
+    + 有效期
+    + 候选摘要
+    + 发出()
+    + 接受()
+    + 拒绝()
+    + 标记过期()
+  }
+
+  class "候补记录\n[C12]" as WaitlistEntry {
+    + 排队序号
+    + 候补状态
+    + 顺延原因
+    + 入队()
+    + 退出()
+    + 顺延()
+    + 尝试补位()
+  }
+}
+
+package "参与记录与隐私" {
+  class "到场记录\n[C13]" as AttendanceRecord {
+    + 到场状态
+    + 登记人
+    + 登记时间
+    + 登记到场()
+    + 登记缺席()
+  }
+
+  class "参与记录\n[C14]" as ParticipationRecord {
+    + 参与类型
+    + 完成状态
+    + 失效状态
+    + 形成()
+    + 标记完成()
+    + 标记失效()
+  }
+
+  class "隐私披露授权\n[C15]" as PrivacyDisclosure {
+    + 披露字段集合
+    + 可见阶段
+    + 保留截止时间
+    + 授权()
+    + 判断可见()
+    + 到期失效()
+  }
+
+  class "审计记录\n[C16]" as AuditRecord {
+    + 操作人
+    + 操作类型
+    + 对象范围
+    + 操作时间
+    + 写入()
+    + 追溯()
+  }
+}
+
+package "治理、通知与统计" {
+  class "站内通知\n[C17]" as Notification {
+    + 业务事件
+    + 收件人
+    + 已读状态
+    + 生成()
+    + 标记已读()
+  }
+
+  class "邮件投递任务\n[C18]" as MailDeliveryTask {
+    + 投递状态
+    + 幂等键
+    + 重试信息
+    + 入队()
+    + 投递()
+    + 记录未知结果()
+  }
+
+  class "活动问答\n[C19]" as QAThread {
+    + 问题内容
+    + 回答内容
+    + 发布状态
+    + 提问()
+    + 回答()
+  }
+
+  class "举报\n[C20]" as Report {
+    + 举报原因
+    + 举报状态
+    + 处理结论
+    + 提交()
+    + 受理()
+    + 关闭()
+  }
+
+  class "治理处置记录\n[C21]" as ModerationDecision {
+    + 处置对象
+    + 处置动作
+    + 处置原因
+    + 处置时间
+    + 审核()
+    + 下架()
+    + 封禁()
+    + 授予或收回资格()
+  }
+
+  class "运营统计快照\n[C22]" as OperationSnapshot {
+    + 统计维度
+    + 聚合值
+    + 样本量
+    + 抑制标记
+    + 聚合()
+    + 判断样本阈值()
+  }
+}
+
+' 账号、身份与能力
+Account "1" -- "0..*" RoleAssignment : 拥有
+Account "1" -- "0..*" OrganizerApplication : 提交
+Account "1" -- "0..1" ParticipantProfile : 维护
+ParticipantProfile "1" *-- "0..*" AvailabilityWindow : 包含
+Account "1" -- "0..*" OAuthIdentity : 绑定
+
+' 机会、报名与候补
+Account "1" -- "0..*" Opportunity : 组织者发布
+Opportunity "1" -- "1" OpportunityTemplate : 依据
+Opportunity "1" *-- "0..*" OpportunitySchedule : 包含
+Opportunity "0..1" -- "0..1" ExternalSurveyEntry : 提供
+Opportunity "1" -- "0..*" Application : 接收
+Opportunity "1" -- "0..*" Invitation : 发出
+Opportunity "1" -- "0..*" WaitlistEntry : 排队
+Opportunity "1" -- "0..*" QAThread : 承载
+Opportunity "1" -- "0..*" Report : 被举报
+Application "1" -- "0..1" PrivacyDisclosure : 记录
+Application "1" -- "0..1" AttendanceRecord : 关联
+Application "1" -- "0..1" ParticipationRecord : 形成
+ParticipationRecord "0..*" -- "1" Account : 属于
+
+' 通知、治理与审计
+Account "1" -- "0..*" Notification : 接收
+Notification "1" -- "0..*" MailDeliveryTask : 派生
+ModerationDecision "0..*" -- "0..1" Report : 处理
+ModerationDecision "0..*" -- "1" Account : 由运营者执行
+ModerationDecision "0..*" -- "0..*" Opportunity : 作用于
+AuditRecord "0..*" ..> Application : 记录访问或名单操作
+AuditRecord "0..*" ..> ModerationDecision : 记录治理操作
+OperationSnapshot "0..*" ..> ParticipationRecord : 聚合
+
+note bottom of Opportunity
+  C06 是统一聚合根；
+  a 类机会关联时段、报名与到场，
+  b 类机会只关联外部问卷入口。
+end note
+
+legend bottom
+  **分析类**：C01 ~ C23，共 23 个核心分析类
+  属性仅表达业务数据，操作仅表达分析职责，不展开数据库字段、框架类型或异常捕获。
+  关联多重性对应 REQ-01 ~ REQ-21、UC-01 ~ UC-27；逐项映射见
+  `docs/requirements/traceability.md` 与 `docs/requirements/crc-cards.md`。
+endlegend
+
+@enduml
