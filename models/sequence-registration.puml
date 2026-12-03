@@ -1,0 +1,71 @@
+@startuml sequence-registration
+title UC-07 报名参与活动顺序图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam BoxPadding 10
+
+autonumber
+
+actor "参与者" as User
+boundary "报名界面" as UI
+control "报名服务" as ApplicationService
+control "资格与冲突校验" as EligibilityService
+entity "参与机会 C06" as Opportunity
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+User -> UI : 提交报名并确认本次信息
+UI -> ApplicationService : 报名(机会, 本次信息)
+activate ApplicationService
+
+ApplicationService -> EligibilityService : 校验账号状态、档案完整性、资格与时段冲突
+activate EligibilityService
+EligibilityService -> DB : 读取档案、机会资格与本人已确认时段
+DB --> EligibilityService : 返回校验数据
+EligibilityService --> ApplicationService : 校验结果
+deactivate EligibilityService
+
+alt 校验失败、时段冲突或名额已满
+  ApplicationService --> UI : 返回可区分的拒绝原因
+  UI --> User : 提示冲突详情或“可加入候补”
+else 校验通过
+  ApplicationService -> DB : 在同一事务条件占用或预占一个名额
+  DB --> ApplicationService : 返回原子占用结果
+
+  alt 直接确认模式
+    ApplicationService -> DB : 创建报名并置为“已确认”
+    DB --> ApplicationService : 已确认报名
+  else 审核确认模式
+    ApplicationService -> DB : 创建报名并置为“待确认”，名额保持预占
+    DB --> ApplicationService : 待确认报名
+  end
+
+  ApplicationService -> NotificationService : 生成报名结果通知
+  activate NotificationService
+  NotificationService -> DB : 写入站内通知
+  DB --> NotificationService : 已写入
+  NotificationService --> ApplicationService : 通知已记录
+  deactivate NotificationService
+
+  ApplicationService --> UI : 返回报名状态与剩余名额
+  UI --> User : 展示“已确认”或“待组织者确认”
+end
+
+deactivate ApplicationService
+
+note over Opportunity, DB
+  名额与报名状态在同一业务事务内完成；
+  数据库只响应服务的读写请求，不主动发送业务消息。
+end note
+
+legend bottom
+  对应用例：UC-07 报名参与活动。
+  覆盖异常：A1 名额已满、A2 时段冲突、A3 档案不全、A4 并发最后名额、A5 审核拒绝或超时（后续状态见 C10 状态图）。
+  关联需求：REQ-03、REQ-08、REQ-12、REQ-20。
+endlegend
+
+@enduml

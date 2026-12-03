@@ -1,0 +1,67 @@
+@startuml sequence-privacy-export
+title UC-26 导出名单并留痕顺序图
+
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam BoxPadding 10
+
+autonumber
+
+actor "平台运营者" as Operator
+boundary "名单导出界面" as UI
+control "名单导出服务" as ExportService
+control "隐私授权策略" as PrivacyPolicy
+control "审计服务" as AuditService
+database "业务数据库" as DB
+
+Operator -> UI : 选择活动、字段范围并请求导出
+UI -> ExportService : 导出(活动, 字段范围)
+activate ExportService
+
+ExportService -> PrivacyPolicy : 校验角色权限、导出范围和保留期
+activate PrivacyPolicy
+PrivacyPolicy -> DB : 读取授权范围与活动归属
+DB --> PrivacyPolicy : 返回授权判定数据
+PrivacyPolicy --> ExportService : 授权结果或拒绝原因
+deactivate PrivacyPolicy
+
+alt 无导出权限或字段越权
+  ExportService -> AuditService : 记录拒绝原因与请求范围
+  activate AuditService
+  AuditService -> DB : 写入审计记录
+  DB --> AuditService : 已写入
+  AuditService --> ExportService : 审计完成
+  deactivate AuditService
+  ExportService --> UI : 返回 403，不生成文件
+  UI --> Operator : 提示无权限
+else 校验通过
+  ExportService -> DB : 按授权字段与条数查询当前有效名单
+  DB --> ExportService : 返回去重后的名单数据
+  ExportService -> ExportService : 清空超期或不满足阶段的敏感字段
+  ExportService -> AuditService : 记录操作人、时间、活动、字段范围和条数
+  activate AuditService
+  AuditService -> DB : 写入导出审计记录
+  DB --> AuditService : 已写入
+  AuditService --> ExportService : 审计完成
+  deactivate AuditService
+  ExportService --> UI : 返回受控导出文件
+  UI --> Operator : 下载并显示导出完成
+end
+
+deactivate ExportService
+
+note over DB
+  数据库只响应查询与审计写入，不主动发业务消息。
+  导出文件不是数据库全表转储，只能包含本次授权的字段和活动范围。
+end note
+
+legend bottom
+  对应用例：UC-26 导出名单并留痕。
+  覆盖异常：无导出权限、字段越权、联系方式超过保留期、活动范围不匹配。
+  关联需求：REQ-12、NFR-03、NFR-07。
+endlegend
+
+@enduml

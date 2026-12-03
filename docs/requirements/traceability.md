@@ -5,14 +5,14 @@
 | 项目 | 内容 |
 | --- | --- |
 | 项目名称 | 研愿：校园调研与志愿活动平台 |
-| 文档版本 | v0.5（补充故事 Issue 列与用例图索引） |
+| 文档版本 | v0.6（补充第 12 周分析模型追溯） |
 | 编写人 | 冯昊天（需求分析师） |
 | 复核人 | 罗强（项目经理） |
 | 编写日期 | 2026-11-25 |
-| 最近修订 | 2026-12-01（补充故事 Issue 列，形成「证据 → F → 故事 Issue → REQ → UC」完整链；新增用例图索引） |
-| 关联 Issue | #12 用户故事与验收标准、#41 SRS 主体与用例、#44 用例图与需求追溯 |
+| 最近修订 | 2026-12-03（扩展为「需求 ID ↔ 用例编号 ↔ 模型元素」，补充分析类、状态和顺序图追溯） |
+| 关联 Issue | #12 用户故事与验收标准、#41 SRS 主体与用例、#44 用例图与需求追溯、#54 第 12 周分析模型 |
 | 上游输入 | `docs/research/findings.md`、`docs/research/notes/` |
-| 下游输出 | `docs/requirements/user-stories.md`、`docs/requirements/SRS-v1.0.md`（用例）、`models/use-case.puml`（用例图）；测试用例待编写 |
+| 下游输出 | `docs/requirements/user-stories.md`、`docs/requirements/SRS-v1.0.md`（用例）、`models/`（用例与第 12 周分析模型）；测试用例待编写 |
 
 ## 2. 追溯链
 
@@ -28,6 +28,8 @@
 需求条目（REQ-01 ~ REQ-21、CAND-01）
   ↓
 用例（UC-01 ~ UC-27，见 `SRS-v1.0.md` 第 6 节，用例图见 `models/use-case.puml`）
+  ↓
+分析模型（C01 ~ C23、状态图、顺序图，见 `analysis-model-index.md`）
   ↓
 测试用例（TC-xx，待编写）
 ```
@@ -128,7 +130,106 @@
 
 三条 NFR 的验收由本矩阵维护者负责，代码实现随关联功能 Issue 交付。
 
-## 5. 缺口与待确认
+## 5. 需求 → 用例 → 模型元素
+
+### 5.1 分析类
+
+| 模型元素 | 分析类 | 关联需求 | 关联用例 |
+| --- | --- | --- | --- |
+| C01 | 用户账号 | REQ-03、REQ-06、REQ-21 | UC-01、UC-02、UC-27 |
+| C02 | 角色与资格 | REQ-06、REQ-21 | UC-01、UC-02、UC-27 |
+| C03 | 参与者档案 | REQ-03、REQ-07、REQ-12、REQ-15、REQ-17 | UC-03、UC-06、UC-07、UC-11、UC-12、UC-20、UC-21 |
+| C04 | 可参与时段 | REQ-03、REQ-07、REQ-20 | UC-03、UC-06、UC-07、UC-08、UC-10 |
+| C05 | 组织者资格申请 | REQ-06、REQ-21 | UC-01、UC-02、UC-27 |
+| C06 | 参与机会 | REQ-01、REQ-02、REQ-04、REQ-05、REQ-08、REQ-09、REQ-11、REQ-12、REQ-15、REQ-17、REQ-18、REQ-19 | UC-04、UC-05、UC-07、UC-08、UC-09、UC-10、UC-11、UC-12、UC-15、UC-16、UC-17、UC-18、UC-19、UC-20、UC-21、UC-22、UC-23、UC-24、UC-25 |
+| C07 | 机会模板 | REQ-02、REQ-08、REQ-09、REQ-12、REQ-15、REQ-17、REQ-18 | UC-07、UC-17、UC-18、UC-19、UC-20、UC-21 |
+| C08 | 机会时段 | REQ-04、REQ-05、REQ-08、REQ-12、REQ-20 | UC-05、UC-07、UC-08、UC-10、UC-19、UC-22、UC-26 |
+| C09 | 外部问卷入口 | REQ-02、REQ-15、REQ-18 | UC-12、UC-18、UC-23 |
+| C10 | 报名记录 | REQ-03、REQ-08、REQ-09、REQ-11、REQ-12、REQ-16、REQ-20 | UC-07、UC-09、UC-10、UC-11、UC-13、UC-19、UC-20、UC-22、UC-26 |
+| C11 | 定向邀请 | REQ-09、REQ-13、REQ-17 | UC-10、UC-11、UC-14、UC-21 |
+| C12 | 候补记录 | REQ-08、REQ-09、REQ-20 | UC-09、UC-10 |
+| C13 | 到场记录 | REQ-11、REQ-16 | UC-13、UC-22 |
+| C14 | 参与记录 | REQ-11、REQ-16、REQ-19 | UC-13、UC-22、UC-25、UC-26 |
+| C15 | 隐私披露授权 | REQ-12 | UC-07、UC-20、UC-26 |
+| C16 | 审计记录 | REQ-12、REQ-18、REQ-21 | UC-20、UC-23、UC-24、UC-26、UC-27 |
+| C17 | 站内通知 | REQ-09、REQ-13、REQ-14、REQ-18 | UC-10、UC-11、UC-14、UC-15、UC-19、UC-23、UC-24 |
+| C18 | 邮件投递任务 | REQ-13 | UC-14 |
+| C19 | 活动问答 | REQ-14 | UC-15 |
+| C20 | 举报 | REQ-18 | UC-16、UC-24 |
+| C21 | 治理处置记录 | REQ-06、REQ-18、REQ-21 | UC-23、UC-24、UC-27 |
+| C22 | 运营统计快照 | REQ-19 | UC-25 |
+| C23 | 第三方身份绑定 | REQ-06、REQ-10 | UC-02 |
+
+### 5.2 状态模型
+
+| 模型元素 | 状态或迁移 | 关联需求 | 关联用例 |
+| --- | --- | --- | --- |
+| S-OPP-DRAFT | C06 草稿 | REQ-01、REQ-02 | UC-17、UC-18 |
+| S-OPP-PENDING | C06 待审核 | REQ-02、REQ-18 | UC-17、UC-18、UC-23 |
+| S-OPP-REJECTED | C06 已驳回 | REQ-02、REQ-18 | UC-17、UC-18、UC-23 |
+| S-OPP-RECRUITING | C06 招募中 | REQ-01、REQ-04、REQ-05、REQ-18 | UC-04、UC-05、UC-19、UC-23 |
+| S-OPP-IN-PROGRESS | C06 进行中 | REQ-08、REQ-16 | UC-07、UC-19、UC-22 |
+| S-OPP-ENDED | C06 已结束 | REQ-11、REQ-16 | UC-13、UC-19、UC-22 |
+| S-OPP-WITHDRAWN | C06 已撤销及历史保留 | REQ-02、REQ-11、REQ-18 | UC-19、UC-24 |
+| S-APP-PENDING | C10 待确认 | REQ-08、REQ-12 | UC-07、UC-20 |
+| S-APP-CONFIRMED | C10 已确认 | REQ-08、REQ-17 | UC-07、UC-11、UC-20 |
+| S-APP-REJECTED | C10 已拒绝 | REQ-08 | UC-07、UC-20 |
+| S-APP-EXPIRED | C10 已过期 | REQ-08、REQ-09 | UC-07、UC-10、UC-20 |
+| S-APP-CANCELLED | C10 已取消 | REQ-08、REQ-09 | UC-07、UC-09、UC-10 |
+| S-APP-COMPLETED | C10 已完成 | REQ-11、REQ-16 | UC-13、UC-22 |
+| S-APP-ABSENT | C10 缺席 | REQ-11、REQ-16 | UC-13、UC-22 |
+| S-APP-INVALIDATED | C10 已失效 | REQ-11、REQ-18 | UC-13、UC-19、UC-24 |
+
+### 5.3 顺序模型
+
+| 模型元素 | 图名 | 对应用例 | 关联需求 |
+| --- | --- | --- | --- |
+| SQ-07 | `sequence-registration.puml` | UC-07 报名参与活动 | REQ-03、REQ-08、REQ-12、REQ-20 |
+| SQ-10 | `sequence-waitlist.puml` | UC-10 加入候补队列 | REQ-08、REQ-09、REQ-20 |
+| SQ-26 | `sequence-privacy-export.puml` | UC-26 导出名单并留痕 | REQ-12、NFR-03、NFR-07 |
+
+### 5.4 已有需求阶段模型
+
+| 模型元素 | 图名 | 关联需求 | 关联用例 |
+| --- | --- | --- | --- |
+| UC-MODEL | `use-case.puml` | REQ-01 ~ REQ-21 | UC-01 ~ UC-27 |
+| ACT-REG | `activity-registration-lock.puml` | REQ-08、REQ-20 | UC-07、UC-08、UC-20 |
+| ACT-WAIT | `activity-waitlist.puml` | REQ-08、REQ-09、REQ-20 | UC-09、UC-10、UC-20 |
+| ACT-PRIV | `activity-privacy-export.puml` | REQ-12 | UC-07、UC-20、UC-26 |
+
+### 5.5 类图核心用例覆盖检查
+
+| 用例 | 主要分析类 |
+| --- | --- |
+| UC-01 注册平台账号 | C01、C02、C05 |
+| UC-02 登录系统 | C01、C02、C05、C23 |
+| UC-03 维护个人偏好档案 | C01、C03、C04 |
+| UC-04 浏览与筛选活动 | C06、C08 |
+| UC-05 查看活动详情 | C06、C07、C08 |
+| UC-06 查看匹配推荐 | C02、C03、C04、C06 |
+| UC-07 报名参与活动 | C03、C04、C06、C07、C08、C10、C15 |
+| UC-08 拦截时段冲突报名 | C04、C06、C08、C10 |
+| UC-09 取消报名 | C06、C08、C10、C12 |
+| UC-10 加入候补队列 | C04、C06、C08、C10、C11、C12、C17 |
+| UC-11 接受定向邀请 | C03、C06、C10、C11、C17 |
+| UC-12 填写外部问卷 | C03、C06、C09 |
+| UC-13 查看报名状态与参与记录 | C10、C13、C14 |
+| UC-14 接收站内通知 | C11、C17、C18 |
+| UC-15 在活动详情页提问并查看回答 | C06、C17、C19 |
+| UC-16 举报异常活动 | C06、C20 |
+| UC-17 发布调研或志愿活动 | C01、C02、C06、C07、C21 |
+| UC-18 发布外部问卷入口 | C06、C07、C09、C21 |
+| UC-19 变更或撤销活动 | C06、C07、C08、C10、C17、C21 |
+| UC-20 查看报名名单 | C03、C07、C10、C15、C16 |
+| UC-21 使用匿名候选池发起邀请 | C03、C06、C07、C11 |
+| UC-22 登记到场并确认活动完成 | C06、C08、C10、C13、C14 |
+| UC-23 审核活动发布 | C06、C09、C16、C17、C21 |
+| UC-24 处理举报 | C06、C16、C17、C20、C21 |
+| UC-25 查看运营统计 | C06、C14、C22 |
+| UC-26 导出名单并留痕 | C08、C10、C14、C15、C16、C22 |
+| UC-27 管理用户账号 | C01、C02、C05、C16、C21 |
+
+## 6. 缺口与待确认
 
 1. **需求条目已补登**：REQ-17 ~ REQ-20 与发现 F-11 已在 `findings.md` 补登；后续如发现编号调整，以 `findings.md` 与本文档同步为准。
 2. **F-11 覆盖范围**：F-11（运营侧缺少治理手段）统一支撑 REQ-18 审核举报、REQ-19 去标识化统计、REQ-20 时段冲突拦截，证据为 A1-Q1/Q2/Q3/Q8/Q9 与 A2-Q7/Q8。
@@ -137,10 +238,11 @@
 5. **REQ-21 与 US-27**：平台账号与角色治理原只有需求条目，现已在 `findings.md` §4 F-11 团队推断与 §6.3、`user-stories.md` 中补登 F-11（A1-Q9）与 US-27，本矩阵新增对应行。
 6. **角色口径**：UC-15 正文含参与者与组织者（组织者回复），§4.1 角色列按用例正文记为「参与者 / 组织者」。
 
-## 6. 维护规则
+## 7. 维护规则
 
 - 新增或删除用户故事时，必须同步更新本矩阵第 3、4 节。
 - 新增或删除用例时，必须同步更新第 3 节的用例列、第 4 节的覆盖用例列、第 4.1 节与 `models/use-case.puml`。
+- 新增或删除分析类、状态、顺序图时，必须同步更新第 5 节、`analysis-model-index.md` 和对应 `.puml` / `.svg`。
 - 新增或删除故事 Issue 时，必须同步更新第 3 节的故事 Issue 列与 `issue-drafts.md`。
 - 需求条目编号一旦进入基线评审，不重排、不复用；作废的条目保留并标注状态。
 - 每条用户故事至少保留一条证据来源；证据被推翻时，故事必须重新评审。
