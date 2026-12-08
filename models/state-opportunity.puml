@@ -11,7 +11,7 @@ skinparam state {
   ArrowColor #5C4A36
 }
 
-[*] --> 草稿 : 组织者创建机会
+[*] --> Draft : 组织者创建机会
 
 state "草稿" as Draft
 state "待审核" as PendingReview

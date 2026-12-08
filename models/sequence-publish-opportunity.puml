@@ -20,11 +20,20 @@ UI --> Organizer : 展示必填项、候选池开关与确认模式
 
 Organizer -> UI : 填写并提交活动
 UI -> PublishService : 发布(机会, 模板, 报名要求)
-PublishService -> PublishService : 校验必填字段、时间与相似内容
+PublishService -> PublishService : 校验必填字段与时间
+PublishService -> DB : 查询内容高度相似的活动
+DB --> PublishService : 返回疑似重复提示
 
 alt 字段缺失或时间非法
   PublishService --> UI : 返回字段级错误
   UI --> Organizer : 定位需修改内容
+else 疑似重复且审核已上线
+  PublishService -> DB : 保存活动为“待审核”
+  DB --> PublishService : 已保存
+  PublishService -> ReviewService : 提交活动与疑似重复提示
+  ReviewService -> DB : 写入待审核任务及相似提示
+  DB --> ReviewService : 已入队
+  UI --> Organizer : 显示待审核，并提示由运营者判断重复
 else 校验通过且审核已上线
   PublishService -> DB : 保存活动为“待审核”
   DB --> PublishService : 已保存

@@ -11,8 +11,8 @@ skinparam state {
   ArrowColor #5C4A36
 }
 
-[*] --> 待确认 : 审核确认模式提交 / 预占名额
-[*] --> 已确认 : 直接确认、接受邀请或候补补位 / 占用名额
+[*] --> Pending : 审核确认模式提交 / 预占名额
+[*] --> Confirmed : 直接确认、接受邀请或候补补位 / 占用名额
 
 state "待确认" as Pending
 state "已确认" as Confirmed

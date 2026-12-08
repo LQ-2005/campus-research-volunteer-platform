@@ -21,14 +21,15 @@ alt 邀请已过期、已被拒绝或不属于本人
   InvitationService --> UI : 提示邀请失效
   UI --> User : 不生成报名
 else 邀请有效
-  InvitationService -> DB : 条件占用名额并生成已确认报名
-  DB --> InvitationService : 返回报名结果
+  InvitationService -> DB : 条件占用名额
+  DB --> InvitationService : 返回占额结果
   alt 名额已被占满
-    InvitationService -> DB : 将邀请标记失效并释放占用
+    InvitationService -> DB : 将邀请标记失效
     DB --> InvitationService : 已失效
     InvitationService --> UI : 提示名额已满
   else 占额成功
-    InvitationService -> DB : 邀请标记已接受
+    InvitationService -> DB : 在同一事务创建已确认报名并标记邀请已接受
+    DB --> InvitationService : 报名与邀请状态已保存
     InvitationService -> NotificationService : 生成邀请接受通知
     NotificationService -> DB : 写入站内通知
     DB --> NotificationService : 已写入

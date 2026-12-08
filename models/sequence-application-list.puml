@@ -25,14 +25,24 @@ alt 非本人活动
 else 本人活动
   ListService -> ListService : 隐藏超期与非披露字段
   ListService --> UI : 返回名单、报名状态与到场状态
-  Organizer -> UI : 对待确认报名选择确认或拒绝
-  UI -> ListService : 处理报名决定
-  ListService -> DB : 条件更新状态并确认或释放名额
-  DB --> ListService : 返回更新结果
-  ListService -> AuditService : 记录名单操作
-  AuditService -> DB : 写入审计
-  DB --> AuditService : 已写入
-  UI --> Organizer : 刷新名单状态
+  alt 审核确认模式且存在待确认报名
+    Organizer -> UI : 选择确认或拒绝
+    UI -> ListService : 处理报名决定
+    ListService -> DB : 条件更新状态并确认或释放名额
+    DB --> ListService : 返回更新结果
+    ListService -> AuditService : 记录名单操作
+    AuditService -> DB : 写入审计
+    DB --> AuditService : 已写入
+    UI --> Organizer : 刷新名单状态
+  else 直接确认模式或无待确认报名
+    UI --> Organizer : 不显示确认或拒绝操作
+  end
+  opt 组织者尝试导出
+    Organizer -> UI : 请求导出名单
+    UI -> ListService : 校验导出权限
+    ListService --> UI : 拒绝组织者导出
+    UI --> Organizer : 提示导出仅限平台运营者
+  end
 end
 
 legend bottom

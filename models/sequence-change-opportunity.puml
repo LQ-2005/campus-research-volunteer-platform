@@ -35,11 +35,23 @@ else 涉及公开范围扩大或需审核字段
 else 可以直接生效
   OpportunityService -> DB : 更新活动或标记已撤销
   DB --> OpportunityService : 更新成功
-  OpportunityService -> NotificationService : 通知已报名者
-  NotificationService -> DB : 写入通知与邮件任务
-  DB --> NotificationService : 已写入
-  OpportunityService -> DB : 标记冲突参与记录并保留历史
-  DB --> OpportunityService : 已留痕
+  opt 修改活动时段
+    OpportunityService -> DB : 复核已报名者对新时段的冲突
+    DB --> OpportunityService : 返回冲突报名
+    alt 存在新时段冲突
+      OpportunityService -> NotificationService : 生成冲突提示并允许取消
+      NotificationService -> DB : 写入通知并标记冲突记录
+      DB --> NotificationService : 已写入
+    else 无新时段冲突
+      OpportunityService -> NotificationService : 生成普通变更通知
+      NotificationService -> DB : 写入通知与邮件任务
+      DB --> NotificationService : 已写入
+    end
+  end
+  opt 本次操作是撤销
+    OpportunityService -> DB : 标记参与记录失效并保留历史
+    DB --> OpportunityService : 已留痕
+  end
   UI --> Organizer : 变更生效
 end
 

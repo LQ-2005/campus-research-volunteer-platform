@@ -22,7 +22,17 @@ alt 链接非法
 else 链接有效
   opt 目标人群为空
     PublishService --> UI : 请求二次确认
-    UI --> Organizer : 确认后面向全部参与者
+    UI --> Organizer : 提示确认或取消
+    Organizer -> UI : 选择确认或取消
+    alt 组织者取消
+      UI -> PublishService : 终止发布
+      break 不保存问卷入口
+        PublishService --> UI : 已取消
+        UI --> Organizer : 返回编辑页
+      end
+    else 组织者确认
+      PublishService -> PublishService : 使用“全部参与者”作为目标人群
+    end
   end
 
   alt 审核已上线
