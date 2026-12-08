@@ -1,0 +1,29 @@
+@startuml state-organizer-application
+title 组织者资格申请 C05 状态图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 已提交 : 参与者填写并提交申请
+已提交 --> 待审核 : 申请材料进入运营审核队列
+待审核 --> 已通过 : 审核通过 / 授予组织者资格
+待审核 --> 已驳回 : 审核驳回 / 记录原因并通知
+已驳回 --> 已提交 : 申请人修改后重新提交
+已通过 --> [*]
+已驳回 --> [*] : 申请人放弃申请
+
+note right of 待审核
+  审核必须记录处理人、时间与结论。
+  同一申请人重复提交时避免生成多个待审核申请。
+end note
+
+legend bottom
+关联：REQ-06、REQ-21；UC-01、UC-02、UC-27。
+申请通过后形成 C02 的有效组织者资格。
+endlegend
+@enduml

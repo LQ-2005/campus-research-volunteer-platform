@@ -1,0 +1,44 @@
+@startuml sequence-qa
+title UC-15 在活动详情页提问并查看回答顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者" as Participant
+actor "组织者" as Organizer
+boundary "活动问答界面" as UI
+control "问答服务" as QAService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+Participant -> UI : 提交公开问题
+UI -> QAService : 提问(机会, 内容)
+QAService -> DB : 查询报名截止状态
+DB --> QAService : 返回截止状态
+QAService -> QAService : 校验内容长度与联系方式脱敏
+
+alt 已截止或内容为空、超长
+  QAService --> UI : 返回拒绝原因
+  UI --> Participant : 提示无法提交
+else 可以提问
+  QAService -> DB : 保存问题并公开普通用户标识
+  DB --> QAService : 保存成功
+  UI --> Participant : 展示问题
+end
+
+Organizer -> UI : 查看问题并回复
+UI -> QAService : 回复(问题, 内容)
+QAService -> DB : 保存回答
+DB --> QAService : 保存成功
+QAService -> NotificationService : 生成回答通知
+NotificationService -> DB : 写入站内通知
+DB --> NotificationService : 已写入
+UI --> Organizer : 回复已展示
+
+legend bottom
+对应用例：UC-15 在活动详情页提问并查看回答。关联需求：REQ-14。
+覆盖异常：报名截止、内容为空或超长。问题公开但不得展示联系方式。
+endlegend
+@enduml

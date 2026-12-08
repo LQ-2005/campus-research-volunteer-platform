@@ -1,0 +1,45 @@
+@startuml sequence-publish-opportunity
+title UC-17 发布调研或志愿活动顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "组织者" as Organizer
+boundary "活动发布界面" as UI
+control "发布服务" as PublishService
+control "审核服务" as ReviewService
+database "业务数据库" as DB
+
+Organizer -> UI : 选择调研或志愿类型
+UI -> PublishService : 获取发布模板(类型)
+PublishService -> DB : 查询模板字段与规则
+DB --> PublishService : 返回模板
+UI --> Organizer : 展示必填项、候选池开关与确认模式
+
+Organizer -> UI : 填写并提交活动
+UI -> PublishService : 发布(机会, 模板, 报名要求)
+PublishService -> PublishService : 校验必填字段、时间与相似内容
+
+alt 字段缺失或时间非法
+  PublishService --> UI : 返回字段级错误
+  UI --> Organizer : 定位需修改内容
+else 校验通过且审核已上线
+  PublishService -> DB : 保存活动为“待审核”
+  DB --> PublishService : 已保存
+  PublishService -> ReviewService : 提交运营审核
+  ReviewService -> DB : 写入待审核任务
+  DB --> ReviewService : 已入队
+  UI --> Organizer : 显示待审核
+else 校验通过且审核未上线
+  PublishService -> DB : 保存活动为“招募中”
+  DB --> PublishService : 已发布
+  UI --> Organizer : 活动进入公开列表
+end
+
+legend bottom
+对应用例：UC-17 发布调研或志愿活动。关联需求：REQ-01、REQ-02、REQ-18。
+覆盖异常：必填字段缺失、结束时间早于开始、疑似重复。审核流程见 UC-23。
+endlegend
+@enduml

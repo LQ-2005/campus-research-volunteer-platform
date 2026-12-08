@@ -158,5 +158,6 @@
 - [访谈与问卷提纲](docs/research/interview-guide.md)
 - [选题 Issue 模板](.github/ISSUE_TEMPLATE/topic-selection.md)
 - [第 12 周分析模型索引](docs/requirements/analysis-model-index.md)
+- [全部用例顺序图索引](docs/requirements/sequence-model-index.md)
 - [分析类 CRC 卡](docs/requirements/crc-cards.md)
 - [需求与模型追溯矩阵](docs/requirements/traceability.md)

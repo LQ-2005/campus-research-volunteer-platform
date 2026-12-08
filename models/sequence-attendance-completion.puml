@@ -1,0 +1,49 @@
+@startuml sequence-attendance-completion
+title UC-22 登记到场并确认活动完成顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "组织者" as Organizer
+boundary "到场登记界面" as UI
+control "到场与完成服务" as AttendanceService
+control "审计服务" as AuditService
+database "业务数据库" as DB
+
+Organizer -> UI : 打开已确认参与者名单
+UI -> AttendanceService : 获取待登记名单(机会)
+AttendanceService -> DB : 校验活动类型、归属与结束时间
+DB --> AttendanceService : 返回名单与活动状态
+
+alt 非本人活动或 b 类线上问卷
+  AttendanceService --> UI : 拒绝登记
+  UI --> Organizer : 显示无权限或不适用
+else 可登记
+  Organizer -> UI : 逐人登记到场或缺席
+  UI -> AttendanceService : 保存到场记录
+  AttendanceService -> DB : 幂等保存到场状态
+  DB --> AttendanceService : 已保存
+
+  Organizer -> UI : 提交完成确认
+  UI -> AttendanceService : 确认活动完成
+  AttendanceService -> AttendanceService : 校验活动已结束与重复提交
+  alt 活动未结束或尚未完成登记
+    AttendanceService --> UI : 拒绝确认并提示原因
+  else 可以确认
+    AttendanceService -> DB : 到场者标记完成，缺席者标记缺席
+    DB --> AttendanceService : 状态更新成功
+    AttendanceService -> AuditService : 记录操作人、时间与结果
+    AuditService -> DB : 写入审计
+    DB --> AuditService : 已写入
+    AttendanceService --> UI : 完成确认成功
+    UI --> Organizer : 展示已完成或缺席统计
+  end
+end
+
+legend bottom
+对应用例：UC-22 登记到场并确认活动完成。关联需求：REQ-11、REQ-16。
+覆盖异常：非本人活动、线上问卷、活动未结束、重复提交。登记可补录且幂等。
+endlegend
+@enduml

@@ -1,0 +1,33 @@
+@startuml sequence-operation-statistics
+title UC-25 查看运营统计顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "平台运营者" as Operator
+boundary "运营统计界面" as UI
+control "统计服务" as StatisticsService
+database "业务数据库" as DB
+
+Operator -> UI : 选择时间范围与统计维度
+UI -> StatisticsService : 查询聚合统计
+StatisticsService -> DB : 查询报名、到场、类型与年级聚合值
+DB --> StatisticsService : 返回聚合值与样本量
+StatisticsService -> StatisticsService : 应用小样本抑制
+
+alt 时间范围内无数据
+  StatisticsService --> UI : 返回空状态
+else 有数据但某维度样本不足
+  StatisticsService --> UI : 聚合值与“样本不足”标记
+else 数据充分
+  StatisticsService --> UI : 返回四类聚合指标
+end
+UI --> Operator : 展示结果，不显示姓名、学号或手机号
+
+legend bottom
+对应用例：UC-25 查看运营统计。关联需求：REQ-19。
+覆盖异常：无数据、样本不足。统计只返回聚合值，不返回个人级数据。
+endlegend
+@enduml

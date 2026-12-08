@@ -1,0 +1,39 @@
+@startuml sequence-survey-redirect
+title UC-12 填写外部问卷顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "目标参与者" as User
+boundary "活动详情界面" as UI
+control "问卷入口服务" as SurveyService
+participant "外部问卷平台" as Survey <<外部系统>>
+database "业务数据库" as DB
+
+User -> UI : 点击外部问卷入口
+UI -> SurveyService : 获取跳转地址(机会)
+SurveyService -> DB : 查询问卷链接、目标人群与截止时间
+DB --> SurveyService : 返回入口配置
+SurveyService -> SurveyService : 校验协议、人群与截止状态
+
+alt 人群不符、链接非法或问卷已截止
+  SurveyService --> UI : 返回不可访问原因
+  UI --> User : 隐藏或禁用入口并提示
+else 条件满足
+  SurveyService --> UI : 返回 http/https 跳转地址
+  UI -> Survey : 跳转外部问卷
+  Survey --> User : 在外部平台填写问卷
+end
+
+note over SurveyService, DB
+平台只保存链接与目标人群；
+不接收也不保存题目和答卷数据。
+end note
+
+legend bottom
+对应用例：UC-12 填写外部问卷。关联需求：REQ-15。
+覆盖异常：目标人群不符、链接非法、已截止。外部平台不向平台回传答卷。
+endlegend
+@enduml

@@ -1,0 +1,30 @@
+@startuml state-role-assignment
+title 角色与资格 C02 状态图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 未授予 : 普通用户不具备组织者资格
+未授予 --> 已授予 : 资格申请审核通过
+已授予 --> 已收回 : 运营者收回发布资格 / 记录原因
+已收回 --> [*] : 本次资格实例结束 / 重新授予创建新实例
+
+note right of 未授予
+  未授予不阻止用户作为参与者使用平台。
+end note
+
+note right of 已收回
+  已收回后不能继续发布活动，
+  但历史活动、报名和参与记录保留。
+end note
+
+legend bottom
+关联：REQ-06、REQ-21；UC-01、UC-02、UC-27。
+参与者能力与组织者能力是能力集合，不互斥。
+endlegend
+@enduml

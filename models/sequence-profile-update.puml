@@ -1,0 +1,38 @@
+@startuml sequence-profile-update
+title UC-03 维护个人偏好档案顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者" as User
+boundary "偏好设置界面" as UI
+control "档案服务" as ProfileService
+database "业务数据库" as DB
+
+User -> UI : 打开偏好设置
+UI -> ProfileService : 获取基础信息、兴趣、技能与可参与时段
+ProfileService -> DB : 查询当前档案
+DB --> ProfileService : 返回档案数据
+ProfileService --> UI : 分区展示并标识必填项
+
+User -> UI : 修改并保存
+UI -> ProfileService : 保存(档案, 可参与时段)
+ProfileService -> ProfileService : 校验必填项与时段合法性
+
+alt 必填项缺失或时段重叠、倒置
+  ProfileService --> UI : 返回字段级校验错误
+  UI --> User : 提示修正，不保存
+else 校验通过
+  ProfileService -> DB : 更新档案与可参与时段
+  DB --> ProfileService : 保存成功
+  ProfileService --> UI : 档案更新成功
+  UI --> User : 后续匹配与报名使用最新档案
+end
+
+legend bottom
+对应用例：UC-03 维护个人偏好档案。关联需求：REQ-03。
+覆盖异常：必填项缺失、时段重叠或倒置。数据库只响应读写请求。
+endlegend
+@enduml

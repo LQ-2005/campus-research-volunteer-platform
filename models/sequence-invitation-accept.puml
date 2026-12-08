@@ -1,0 +1,44 @@
+@startuml sequence-invitation-accept
+title UC-11 接受定向邀请顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "受邀参与者" as User
+boundary "我的邀请界面" as UI
+control "邀请服务" as InvitationService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+User -> UI : 打开邀请并选择接受
+UI -> InvitationService : 接受(邀请)
+InvitationService -> DB : 查询邀请归属、状态、有效期与名额
+DB --> InvitationService : 返回邀请与机会数据
+
+alt 邀请已过期、已被拒绝或不属于本人
+  InvitationService --> UI : 提示邀请失效
+  UI --> User : 不生成报名
+else 邀请有效
+  InvitationService -> DB : 条件占用名额并生成已确认报名
+  DB --> InvitationService : 返回报名结果
+  alt 名额已被占满
+    InvitationService -> DB : 将邀请标记失效并释放占用
+    DB --> InvitationService : 已失效
+    InvitationService --> UI : 提示名额已满
+  else 占额成功
+    InvitationService -> DB : 邀请标记已接受
+    InvitationService -> NotificationService : 生成邀请接受通知
+    NotificationService -> DB : 写入站内通知
+    DB --> NotificationService : 已写入
+    InvitationService --> UI : 返回已确认报名
+    UI --> User : 在“我的报名”展示
+  end
+end
+
+legend bottom
+对应用例：UC-11 接受定向邀请。关联需求：REQ-17、REQ-13。
+覆盖异常：过期、拒绝、非本人、名额已满。数据库只响应名额与状态更新。
+endlegend
+@enduml

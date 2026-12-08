@@ -1,0 +1,50 @@
+@startuml sequence-change-opportunity
+title UC-19 变更或撤销活动顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "组织者" as Organizer
+boundary "活动管理界面" as UI
+control "活动管理服务" as OpportunityService
+control "审核服务" as ReviewService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+Organizer -> UI : 选择变更、下架或撤销
+UI -> OpportunityService : 预览影响范围
+OpportunityService -> DB : 查询活动、已报名人数与涉及字段
+DB --> OpportunityService : 返回影响范围
+UI --> Organizer : 展示受影响对象并请求确认
+
+Organizer -> UI : 确认变更内容
+UI -> OpportunityService : 提交变更
+OpportunityService -> OpportunityService : 校验活动归属与开始状态
+
+alt 非本人活动或活动已开始
+  OpportunityService --> UI : 拒绝变更或撤销
+  UI --> Organizer : 提示线下处理
+else 涉及公开范围扩大或需审核字段
+  OpportunityService -> DB : 保存待审核变更
+  DB --> OpportunityService : 已保存
+  OpportunityService -> ReviewService : 提交审核
+  ReviewService -> DB : 写入审核任务
+  UI --> Organizer : 显示变更待审核
+else 可以直接生效
+  OpportunityService -> DB : 更新活动或标记已撤销
+  DB --> OpportunityService : 更新成功
+  OpportunityService -> NotificationService : 通知已报名者
+  NotificationService -> DB : 写入通知与邮件任务
+  DB --> NotificationService : 已写入
+  OpportunityService -> DB : 标记冲突参与记录并保留历史
+  DB --> OpportunityService : 已留痕
+  UI --> Organizer : 变更生效
+end
+
+legend bottom
+对应用例：UC-19 变更或撤销活动。关联需求：REQ-02、REQ-11、REQ-13、REQ-18。
+覆盖异常：已开始、公开范围扩大、新时段冲突；撤销后保留参与历史。
+endlegend
+@enduml

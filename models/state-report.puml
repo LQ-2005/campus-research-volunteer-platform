@@ -1,0 +1,31 @@
+@startuml state-report
+title 举报 C20 状态图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 待处理 : 用户提交有效举报
+[*] --> 已合并 : 重复举报合并到已有记录
+待处理 --> 处理中 : 运营者受理
+处理中 --> 已成立 : 确认违规 / 执行警告或下架
+处理中 --> 不成立 : 举报不成立 / 记录理由
+
+已合并 --> [*]
+已成立 --> [*]
+不成立 --> [*]
+
+note right of 处理中
+  处理记录包含处理人、时间与结论；
+  多个活动分别处理并关联同一举报。
+end note
+
+legend bottom
+关联：REQ-18；UC-16、UC-24。
+处理成立后可以联动活动撤销和参与记录失效，但二者状态独立。
+endlegend
+@enduml

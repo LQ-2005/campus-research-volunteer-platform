@@ -1,0 +1,37 @@
+@startuml sequence-match-recommendation
+title UC-06 查看匹配推荐顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者" as User
+boundary "匹配推荐界面" as UI
+control "匹配服务" as MatchService
+control "档案服务" as ProfileService
+database "业务数据库" as DB
+
+User -> UI : 打开“适合我的机会”
+UI -> MatchService : 获取推荐
+MatchService -> ProfileService : 校验档案完整性
+ProfileService -> DB : 查询基础信息、兴趣、技能与可用时段
+DB --> ProfileService : 返回档案
+ProfileService --> MatchService : 档案完整或缺失项
+
+alt 档案不完整
+  MatchService --> UI : 返回空列表与完善入口
+  UI --> User : 提示先完善档案
+else 档案完整
+  MatchService -> DB : 查询已发布机会资格与本人已确认时段
+  DB --> MatchService : 返回候选机会与冲突数据
+  MatchService -> MatchService : 资格与可用时段硬过滤，兴趣技能排序
+  MatchService --> UI : 返回推荐列表并标注冲突原因
+  UI --> User : 展示匹配结果
+end
+
+legend bottom
+对应用例：UC-06 查看匹配推荐。关联需求：REQ-03、REQ-07、REQ-20。
+覆盖异常：档案不完整与已确认活动冲突。推荐不隐藏仍可在全量列表检索的机会。
+endlegend
+@enduml

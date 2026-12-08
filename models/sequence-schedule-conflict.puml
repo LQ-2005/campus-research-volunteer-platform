@@ -1,0 +1,36 @@
+@startuml sequence-schedule-conflict
+title UC-08 拦截时段冲突报名顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者" as User
+boundary "报名界面" as UI
+control "冲突校验服务" as ConflictService
+control "报名服务" as ApplicationService
+database "业务数据库" as DB
+
+User -> UI : 提交报名
+UI -> ConflictService : 校验时段冲突(机会)
+ConflictService -> DB : 查询目标时段与本人已确认报名
+DB --> ConflictService : 返回时段数据
+ConflictService -> ConflictService : 比较时间区间
+
+alt 时段重叠
+  ConflictService --> UI : 返回冲突活动名称与时段
+  UI --> User : 拒绝报名并展示冲突原因
+else 无冲突
+  ConflictService --> ApplicationService : 校验通过，继续报名
+  ApplicationService -> DB : 读取名额与资格条件
+  DB --> ApplicationService : 返回报名条件
+  ApplicationService --> UI : 进入 UC-07 报名处理
+  UI --> User : 继续提交报名
+end
+
+legend bottom
+对应用例：UC-08 拦截时段冲突报名。关联需求：REQ-20。
+覆盖异常：已确认时段重叠；候补状态不阻止报名，补位时再次校验。
+endlegend
+@enduml

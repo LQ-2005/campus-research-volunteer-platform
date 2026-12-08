@@ -1,0 +1,43 @@
+@startuml sequence-participation-record
+title UC-13 查看报名状态与参与记录顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者" as User
+boundary "参与记录界面" as UI
+control "参与记录服务" as ParticipationService
+database "业务数据库" as DB
+
+User -> UI : 打开参与记录或“我的报名”
+UI -> ParticipationService : 查询(视图, 类型, 时间范围)
+ParticipationService -> DB : 查询本人参与记录与报名状态
+DB --> ParticipationService : 返回本人数据
+ParticipationService -> ParticipationService : 按时间倒序整理并标注失效状态
+
+alt 无记录
+  ParticipationService --> UI : 返回空状态
+  UI --> User : 展示空状态与浏览入口
+else 有记录
+  ParticipationService --> UI : 返回记录与状态
+  UI --> User : 展示名称、类型、时间、角色与组织者
+end
+
+User -> UI : 选择单条摘要或时间范围导出
+UI -> ParticipationService : 导出本人记录
+ParticipationService -> DB : 查询导出范围内的本人记录
+DB --> ParticipationService : 返回记录
+alt 导出范围为空
+  ParticipationService --> UI : 提示无可导出记录
+else 有记录
+  ParticipationService -> ParticipationService : 生成仅含本人记录的摘要
+  ParticipationService --> UI : 返回文件
+end
+
+legend bottom
+对应用例：UC-13 查看报名状态与参与记录。关联需求：REQ-11、REQ-16。
+覆盖异常：无记录、记录失效、导出范围为空。只能查询本人数据。
+endlegend
+@enduml

@@ -1,0 +1,51 @@
+@startuml sequence-notification-delivery
+title UC-14 接收站内通知顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+participant "业务服务" as BusinessService
+control "通知服务" as NotificationService
+control "邮件适配器" as MailAdapter
+participant "第三方邮件服务" as Mail <<外部系统>>
+database "业务数据库" as DB
+actor "通知接收人" as User
+boundary "通知界面" as UI
+
+BusinessService -> NotificationService : 发布关键业务事件
+NotificationService -> DB : 同一事务写入站内通知
+DB --> NotificationService : 已写入
+
+alt 用户关闭邮件或邮箱未验证
+  NotificationService -> NotificationService : 不生成邮件任务
+else 开启邮件且邮箱已验证
+  NotificationService -> DB : 写入带幂等键的邮件任务
+  DB --> NotificationService : 已入队
+  NotificationService -> MailAdapter : 异步请求投递
+  MailAdapter -> Mail : 发送通知邮件
+  Mail --> MailAdapter : 返回投递结果
+  alt 邮件服务不可用或结果未知
+    MailAdapter -> DB : 保留待重试或待核对状态
+    DB --> MailAdapter : 已记录
+  else 明确受理
+    MailAdapter -> DB : 标记已发送
+  end
+end
+
+User -> UI : 打开通知页面
+UI -> NotificationService : 查询未读与历史通知
+NotificationService -> DB : 查询通知
+DB --> NotificationService : 返回通知列表
+UI --> User : 展示未读数量
+User -> UI : 打开一条通知
+UI -> NotificationService : 标记已读
+NotificationService -> DB : 更新已读状态
+DB --> NotificationService : 更新成功
+
+legend bottom
+对应用例：UC-14 接收站内通知。关联需求：REQ-13。
+覆盖异常：未验证邮箱、邮件不可用、重复事件。邮件失败不回滚业务事务。
+endlegend
+@enduml

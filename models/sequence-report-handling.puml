@@ -1,0 +1,46 @@
+@startuml sequence-report-handling
+title UC-24 处理举报顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "平台运营者" as Operator
+boundary "举报处理界面" as UI
+control "举报处理服务" as ReportService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+Operator -> UI : 打开待处理举报
+UI -> ReportService : 获取举报与相关活动
+ReportService -> DB : 查询原因、活动及历史处理记录
+DB --> ReportService : 返回举报材料
+UI --> Operator : 展示举报详情
+
+Operator -> UI : 选择警告、下架或驳回举报并填写结论
+UI -> ReportService : 提交处理决定
+ReportService -> ReportService : 校验处理权限与结论完整性
+
+alt 无权限或缺少结论
+  ReportService -> DB : 写入越权或校验失败审计
+  DB --> ReportService : 已写入
+  ReportService --> UI : 拒绝提交
+else 处理成功
+  ReportService -> DB : 保存处置记录并关闭举报
+  DB --> ReportService : 已保存
+  opt 活动下架
+    ReportService -> DB : 将活动置为已撤销并标记参与记录失效
+    DB --> ReportService : 已更新
+  end
+  ReportService -> NotificationService : 反馈举报人与组织者
+  NotificationService -> DB : 写入站内通知
+  DB --> NotificationService : 已写入
+  UI --> Operator : 处理完成并可回溯
+end
+
+legend bottom
+对应用例：UC-24 处理举报。关联需求：REQ-18。
+覆盖异常：举报不成立、涉及多个活动、无权限。处理人、时间与结论必须留痕。
+endlegend
+@enduml

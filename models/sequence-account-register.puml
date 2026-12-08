@@ -1,0 +1,33 @@
+@startuml sequence-account-register
+title UC-01 注册平台账号顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "未注册用户" as User
+boundary "注册界面" as UI
+control "账号服务" as AccountService
+database "业务数据库" as DB
+
+User -> UI : 提交账号、密码与基础信息
+UI -> AccountService : 注册(账号, 密码, 基础信息)
+AccountService -> DB : 检查账号唯一性
+DB --> AccountService : 返回唯一性结果
+
+alt 账号已存在或密码不符合规则
+  AccountService --> UI : 返回可定位的校验错误
+  UI --> User : 提示修改并保留已填内容
+else 校验通过
+  AccountService -> DB : 创建普通用户账号与参与者能力
+  DB --> AccountService : 返回创建结果
+  AccountService --> UI : 注册成功，档案待完善
+  UI --> User : 跳转个人信息完善页
+end
+
+legend bottom
+对应用例：UC-01 注册平台账号。关联需求：REQ-06。
+覆盖异常：账号重复、密码规则不满足。数据库只响应校验与写入请求。
+endlegend
+@enduml
