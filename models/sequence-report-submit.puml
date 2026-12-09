@@ -1,0 +1,37 @@
+@startuml sequence-report-submit
+title UC-16 举报异常活动顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者或组织者" as User
+boundary "举报界面" as UI
+control "举报服务" as ReportService
+database "业务数据库" as DB
+
+User -> UI : 填写举报原因并提交
+UI -> ReportService : 举报(机会, 原因)
+ReportService -> ReportService : 校验原因非空
+ReportService -> DB : 检查同一用户对同一机会的待处理举报
+DB --> ReportService : 返回重复检查结果
+
+alt 原因为空
+  ReportService --> UI : 要求补充原因
+  UI --> User : 不创建记录
+else 重复举报
+  ReportService -> DB : 合并到已有待处理记录
+  DB --> ReportService : 已关联
+  UI --> User : 提示举报已提交
+else 新举报
+  ReportService -> DB : 创建“待处理”举报记录
+  DB --> ReportService : 返回记录编号
+  UI --> User : 提示等待运营者处理
+end
+
+legend bottom
+对应用例：UC-16 举报异常活动。关联需求：REQ-18。
+覆盖异常：原因为空、重复举报。举报处理动作见 UC-24 顺序图。
+endlegend
+@enduml

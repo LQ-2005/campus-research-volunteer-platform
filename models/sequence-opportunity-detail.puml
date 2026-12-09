@@ -1,0 +1,32 @@
+@startuml sequence-opportunity-detail
+title UC-05 查看活动详情顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "已登录用户" as User
+boundary "活动详情界面" as UI
+control "机会查询服务" as OpportunityService
+database "业务数据库" as DB
+
+User -> UI : 从列表打开活动
+UI -> OpportunityService : 获取详情(机会)
+OpportunityService -> DB : 查询机会、模板、时段与披露字段
+DB --> OpportunityService : 返回详情数据
+OpportunityService -> OpportunityService : 判断发布、截止与下架状态
+
+alt 活动已撤销或下架
+  OpportunityService --> UI : 返回不可参与状态
+  UI --> User : 显示提示并禁用报名入口
+else 活动有效
+  OpportunityService --> UI : 返回完整字段与报名披露范围
+  UI --> User : 缺省字段显示“未提供”，可报名或返回
+end
+
+legend bottom
+对应用例：UC-05 查看活动详情。关联需求：REQ-05、REQ-12。
+覆盖异常：字段缺失、已截止、已下架和已撤销。查询不改变业务状态。
+endlegend
+@enduml

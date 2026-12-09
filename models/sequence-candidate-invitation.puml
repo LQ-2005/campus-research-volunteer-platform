@@ -1,0 +1,38 @@
+@startuml sequence-candidate-invitation
+title UC-21 使用匿名候选池发起邀请顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "组织者" as Organizer
+boundary "匿名候选池界面" as UI
+control "候选池服务" as CandidateService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+Organizer -> UI : 打开候选池并设置筛选条件
+UI -> CandidateService : 筛选候选(机会, 条件)
+CandidateService -> DB : 校验候选池开关与剩余名额
+DB --> CandidateService : 返回筛选数据
+alt 候选池未开启或名额已满
+  CandidateService --> UI : 不显示入口或拒绝继续邀请
+else 可用
+  CandidateService -> CandidateService : 移除姓名、手机号等身份信息
+  CandidateService --> UI : 返回年级、专业、技能标签摘要
+  Organizer -> UI : 选择候选人与有效期
+  UI -> CandidateService : 发起定向邀请
+  CandidateService -> DB : 检查名额并保存邀请
+  DB --> CandidateService : 返回邀请结果
+  CandidateService -> NotificationService : 生成邀请通知
+  NotificationService -> DB : 写入站内通知与邮件任务
+  DB --> NotificationService : 已写入
+  UI --> Organizer : 显示邀请已发出
+end
+
+legend bottom
+对应用例：UC-21 使用匿名候选池发起邀请。关联需求：REQ-13、REQ-17。
+覆盖异常：候选池未开启、名额已满。候选摘要不得暴露联系方式。
+endlegend
+@enduml

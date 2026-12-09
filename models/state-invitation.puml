@@ -1,0 +1,32 @@
+@startuml state-invitation
+title 定向邀请 C11 状态图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 待接受 : 组织者发出带有效期的邀请
+待接受 --> 已接受 : 受邀者接受且成功占用名额
+待接受 --> 已拒绝 : 受邀者拒绝 / 释放预留名额
+待接受 --> 已过期 : 超过有效期 / 释放预留名额
+待接受 --> 已失效 : 名额已被占满或活动撤销
+
+已接受 --> [*]
+已拒绝 --> [*]
+已过期 --> [*]
+已失效 --> [*]
+
+note right of 待接受
+  拒绝、过期或失效不产生负面参与记录。
+  接受成功后直接关联已确认报名。
+end note
+
+legend bottom
+关联：REQ-09、REQ-13、REQ-17；UC-10、UC-11、UC-14、UC-21。
+邀请必须保证同一名额不会被重复占用。
+endlegend
+@enduml

@@ -1,0 +1,37 @@
+@startuml sequence-opportunity-search
+title UC-04 浏览与筛选活动顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "已登录用户" as User
+boundary "机会列表界面" as UI
+control "机会检索服务" as SearchService
+database "业务数据库" as DB
+
+User -> UI : 进入机会列表或设置筛选条件
+UI -> SearchService : 查询(类型, 时间范围, 关键词, 页码)
+SearchService -> SearchService : 校验筛选条件与分页范围
+
+alt 筛选条件非法
+  SearchService --> UI : 指出非法条件
+  UI --> User : 提示并重置该条件
+else 条件有效
+  SearchService -> DB : 查询已发布且匹配的机会
+  DB --> SearchService : 返回分页结果与总数
+  alt 无匹配结果
+    SearchService --> UI : 空状态
+  else 有结果
+    SearchService -> SearchService : 按未结束在前、已结束在后排序
+    SearchService --> UI : 返回结果与总数
+  end
+  UI --> User : 展示列表
+end
+
+legend bottom
+对应用例：UC-04 浏览与筛选活动。关联需求：REQ-01、REQ-04。
+覆盖异常：非法筛选与空结果。查询不改变业务状态。
+endlegend
+@enduml

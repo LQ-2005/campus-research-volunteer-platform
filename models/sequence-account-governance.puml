@@ -1,0 +1,47 @@
+@startuml sequence-account-governance
+title UC-27 管理用户账号顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "平台运营者" as Operator
+boundary "账号治理界面" as UI
+control "账号治理服务" as GovernanceService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+Operator -> UI : 检索账号或组织者资格申请
+UI -> GovernanceService : 获取处置对象
+GovernanceService -> DB : 查询账号状态、资格与未完成报名
+DB --> GovernanceService : 返回治理所需数据
+UI --> Operator : 展示可用处置动作
+
+Operator -> UI : 选择封禁、解封、授予、收回或审核申请
+UI -> GovernanceService : 提交处置(动作, 原因或结论)
+GovernanceService -> GovernanceService : 校验权限与自处置限制
+
+alt 目标是运营者自身或无处置权限
+  GovernanceService -> DB : 写入拒绝操作审计
+  DB --> GovernanceService : 已写入
+  GovernanceService --> UI : 拒绝处置
+else 处置有效
+  GovernanceService -> DB : 更新账号状态或角色资格
+  DB --> GovernanceService : 已更新
+  GovernanceService -> DB : 写入操作人、时间与原因
+  DB --> GovernanceService : 审计已保存
+  opt 封禁或资格收回
+    GovernanceService -> DB : 查询未完成报名
+    DB --> GovernanceService : 返回受影响记录
+    GovernanceService -> NotificationService : 通知相关组织者
+    NotificationService -> DB : 写入通知
+  end
+  UI --> Operator : 处置完成并显示留痕
+end
+
+legend bottom
+对应用例：UC-27 管理用户账号。关联需求：REQ-06、REQ-21。
+覆盖异常：处置自身、越权、资格申请驳回、封禁后存在未完成报名。
+endlegend
+@enduml

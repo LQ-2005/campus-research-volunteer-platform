@@ -1,0 +1,52 @@
+@startuml sequence-application-list
+title UC-20 查看报名名单顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "组织者" as Organizer
+boundary "活动名单界面" as UI
+control "名单服务" as ListService
+control "审计服务" as AuditService
+database "业务数据库" as DB
+
+Organizer -> UI : 打开本人活动名单
+UI -> ListService : 查询名单(机会, 状态筛选)
+ListService -> DB : 校验活动归属并读取披露字段
+DB --> ListService : 返回归属、字段与名单
+
+alt 非本人活动
+  ListService -> AuditService : 记录拒绝访问
+  AuditService -> DB : 写入审计
+  DB --> AuditService : 已写入
+  ListService --> UI : 返回 403
+else 本人活动
+  ListService -> ListService : 隐藏超期与非披露字段
+  ListService --> UI : 返回名单、报名状态与到场状态
+  alt 审核确认模式且存在待确认报名
+    Organizer -> UI : 选择确认或拒绝
+    UI -> ListService : 处理报名决定
+    ListService -> DB : 条件更新状态并确认或释放名额
+    DB --> ListService : 返回更新结果
+    ListService -> AuditService : 记录名单操作
+    AuditService -> DB : 写入审计
+    DB --> AuditService : 已写入
+    UI --> Organizer : 刷新名单状态
+  else 直接确认模式或无待确认报名
+    UI --> Organizer : 不显示确认或拒绝操作
+  end
+  opt 组织者尝试导出
+    Organizer -> UI : 请求导出名单
+    UI -> ListService : 校验导出权限
+    ListService --> UI : 拒绝组织者导出
+    UI --> Organizer : 提示导出仅限平台运营者
+  end
+end
+
+legend bottom
+对应用例：UC-20 查看报名名单。关联需求：REQ-08、REQ-12。
+覆盖异常：非本人活动、超期字段、无待审核报名；组织者无导出权限。
+endlegend
+@enduml

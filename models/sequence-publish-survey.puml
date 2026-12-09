@@ -1,0 +1,61 @@
+@startuml sequence-publish-survey
+title UC-18 发布外部问卷入口顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "组织者" as Organizer
+boundary "问卷发布界面" as UI
+control "发布服务" as PublishService
+control "审核服务" as ReviewService
+database "业务数据库" as DB
+
+Organizer -> UI : 选择线上问卷并填写链接、范围与截止时间
+UI -> PublishService : 发布问卷入口
+PublishService -> PublishService : 校验 http/https、目标人群与时间
+
+alt 链接非法
+  PublishService --> UI : 拒绝提交并提示修正
+  UI --> Organizer : 保留已填内容
+else 链接有效
+  opt 目标人群为空
+    PublishService --> UI : 请求二次确认
+    UI --> Organizer : 提示确认或取消
+    Organizer -> UI : 选择确认或取消
+    alt 组织者取消
+      UI -> PublishService : 终止发布
+      break 不保存问卷入口
+        PublishService --> UI : 已取消
+        UI --> Organizer : 返回编辑页
+      end
+    else 组织者确认
+      PublishService -> PublishService : 使用“全部参与者”作为目标人群
+    end
+  end
+
+  alt 审核已上线
+    PublishService -> DB : 保存问卷入口为“待审核”
+    DB --> PublishService : 已保存
+    PublishService -> ReviewService : 提交链接安全审核
+    ReviewService -> DB : 写入待审核任务
+    DB --> ReviewService : 已入队
+    UI --> Organizer : 显示待审核
+  else 审核未上线
+    PublishService -> DB : 保存链接、目标人群与截止时间
+    DB --> PublishService : 已发布
+    UI --> Organizer : 详情页显示问卷入口
+  end
+end
+
+note over PublishService, DB
+平台不保存问卷题目和答卷；
+数据库只保存入口配置。
+end note
+
+legend bottom
+对应用例：UC-18 发布外部问卷入口。关联需求：REQ-02、REQ-15、REQ-18。
+覆盖异常：链接非法、目标人群为空、链接域名风险。
+endlegend
+@enduml

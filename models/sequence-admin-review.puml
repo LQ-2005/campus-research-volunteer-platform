@@ -1,0 +1,47 @@
+@startuml sequence-admin-review
+title UC-23 审核活动发布顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "平台运营者" as Operator
+boundary "活动审核界面" as UI
+control "审核服务" as ReviewService
+control "通知服务" as NotificationService
+database "业务数据库" as DB
+
+Operator -> UI : 打开待审核列表
+UI -> ReviewService : 获取待审核活动
+ReviewService -> DB : 查询待审核活动、模板完整性与相似提示
+DB --> ReviewService : 返回审核材料
+ReviewService --> UI : 展示缺失项、重复或域名风险
+
+Operator -> UI : 选择通过或驳回并填写理由
+UI -> ReviewService : 提交审核决定
+ReviewService -> ReviewService : 校验审核权限与驳回理由
+
+alt 缺少理由或越权
+  ReviewService -> DB : 写入拒绝访问审计
+  DB --> ReviewService : 已写入
+  ReviewService --> UI : 拒绝操作
+else 审核通过
+  ReviewService -> DB : 保存审核记录并将活动置为“招募中”
+  DB --> ReviewService : 已更新
+  ReviewService -> NotificationService : 通知组织者审核通过
+  NotificationService -> DB : 写入站内通知
+  UI --> Operator : 活动进入公开列表
+else 审核驳回
+  ReviewService -> DB : 保存驳回原因并隐藏活动
+  DB --> ReviewService : 已更新
+  ReviewService -> NotificationService : 通知组织者驳回原因
+  NotificationService -> DB : 写入站内通知
+  UI --> Operator : 审核结果已记录
+end
+
+legend bottom
+对应用例：UC-23 审核活动发布。关联需求：REQ-18。
+覆盖异常：字段不全、疑似重复、域名风险、无权限。审核结论必须留痕。
+endlegend
+@enduml

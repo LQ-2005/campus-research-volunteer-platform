@@ -1,0 +1,35 @@
+@startuml sequence-cancel-registration
+title UC-09 取消报名顺序图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+
+actor "参与者" as User
+boundary "我的报名界面" as UI
+control "报名服务" as ApplicationService
+control "候补服务" as WaitlistService
+database "业务数据库" as DB
+
+User -> UI : 选择取消报名
+UI -> ApplicationService : 取消(报名)
+ApplicationService -> DB : 查询报名、活动开始时间与当前状态
+DB --> ApplicationService : 返回报名详情
+
+alt 非本人报名、已撤销或活动已开始
+  ApplicationService --> UI : 拒绝取消并说明原因
+  UI --> User : 提示联系组织者或查看当前状态
+else 可取消
+  ApplicationService -> DB : 在同一事务置为已取消并释放名额
+  DB --> ApplicationService : 返回释放结果
+  ApplicationService -> WaitlistService : 发布名额释放事件
+  ApplicationService --> UI : 取消成功
+  UI --> User : 展示已取消并刷新剩余名额
+end
+
+legend bottom
+对应用例：UC-09 取消报名。关联需求：REQ-08、REQ-09。
+覆盖异常：记录不可取消、活动已开始。候补补位细节见 UC-10 顺序图。
+endlegend
+@enduml

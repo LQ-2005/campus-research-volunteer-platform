@@ -1,0 +1,35 @@
+@startuml state-account
+title 用户账号 C01 状态图
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFBF7
+  BorderColor #8C6E4A
+  ArrowColor #5C4A36
+}
+
+[*] --> 正常 : 注册成功
+正常 --> 已封禁 : 运营者封禁 / 记录原因
+已封禁 --> 正常 : 运营者解封 / 恢复原有能力
+
+note right of 已封禁
+  封禁期间不可登录、报名或发布；
+  已有历史记录保留。
+end note
+
+note bottom of 正常
+  档案未完善时账号仍可登录，
+  但不能完成需要完整档案的业务操作。
+end note
+
+note bottom of 已封禁
+  账号生命周期持续存在，当前基线未定义注销终态；
+  封禁可以解封，因此本图不设置虚假的业务终态。
+end note
+
+legend bottom
+关联：REQ-06、REQ-21；UC-01、UC-02、UC-27。
+账号状态与组织者资格状态分别维护，避免将“封禁”和“收回资格”混为一谈。
+endlegend
+@enduml
