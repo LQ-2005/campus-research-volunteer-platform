@@ -1,0 +1,46 @@
+@startuml module-dependencies
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam defaultFontColor #17324A
+skinparam titleFontSize 20
+skinparam titleFontColor #163652
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam ArrowColor #466681
+skinparam ArrowFontSize 12
+skinparam ArrowFontColor #334F68
+skinparam nodesep 36
+skinparam ranksep 38
+skinparam roundcorner 12
+skinparam rectangleBorderColor #5485AB
+skinparam rectangleBackgroundColor #EDF5FC
+skinparam databaseBorderColor #5485AB
+skinparam databaseBackgroundColor #EDF5FC
+skinparam packageStyle folder
+skinparam packageBorderColor #94AFC3
+skinparam packageBackgroundColor #F8FAFD
+skinparam legendBackgroundColor #F6F9FC
+skinparam legendBorderColor #D4DFE8
+skinparam ranksep 60
+title 研愿  /  02    核心业务模块依赖\n
+rectangle "<b>M07　治理</b>\n审核、举报与账号处置\nREQ-18、19、21\nUC-23～25、27" as gov
+rectangle "<b>M04　候补</b>\n排队、复核与顺延\nREQ-09\nUC-10" as queue
+rectangle "<b>M06　记录</b>\n到场、完成与参与历史\nREQ-11、16\nUC-13、22" as rec
+rectangle "<b>M03　匹配报名</b>\n资格、时段、邀请与名额变更\nREQ-07～08、17、20\nUC-06～09、11、20～21" as reg #DDF4EF;line:Teal
+rectangle "<b>M01　账号与偏好</b>\n身份、资格与档案\nREQ-03、06、10\nUC-01～03" as account
+rectangle "<b>M02　机会管理</b>\n发布、时段、容量与问卷\nREQ-01～02、04～05、14～15\nUC-04～05、12、15、17～19" as opp
+rectangle "<b>M08　审计</b>\n字段授权与操作留痕\nREQ-12\nUC-07、20、26" as audit #FFF4DD;line:DarkGoldenRod
+rectangle "<b>M05　通知</b>\n站内通知与邮件任务\nREQ-13\nUC-14" as msg #FFF4DD;line:DarkGoldenRod
+queue --> reg : 复核与补位
+rec --> reg : 查已确认名单
+gov --> account : 变更资格
+gov --> opp : 执行审核决定
+reg --> account : 读取偏好
+reg --> opp : 查时段与容量
+reg --> audit : 登记披露授权
+reg --> msg : 写入报名通知
+legend bottom
+  箭头由调用方指向提供能力的模块。图中选取主要依赖，完整用例分工见文档追溯矩阵。
+  名额释放后，由应用服务触发候补处理。发出邀请时预占，接受时不重复扣减。
+endlegend
+@enduml
