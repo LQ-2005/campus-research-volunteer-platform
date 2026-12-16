@@ -1,0 +1,3602 @@
+openapi: 3.0.3
+info:
+  title: 研愿：校园调研与志愿活动平台 API
+  version: 1.0.0
+  description: |
+    平台对外 HTTP 接口契约，对应 SRS v1.0、REQ-01 ~ REQ-21、UC-01 ~ UC-27。
+    人类可读说明见 docs/design/api-contract.md，需求追溯见 docs/design/api-traceability.md。
+    每个操作通过 x-api-id、x-module、x-increment、x-requirements、x-use-cases 标注归属。
+    写接口需携带 X-XSRF-TOKEN 请求头（值取自 XSRF-TOKEN Cookie）；幂等记录服务端至少保留 24 小时，重试返回首次状态码与响应体。
+    公共错误响应包括 BadRequest、Unauthorized、Forbidden、NotFound、Conflict、UnprocessableEntity、TooManyRequests、InternalServerError、ServiceUnavailable。
+  contact:
+    name: 冯昊天
+servers:
+  - url: /api/v1
+    description: 平台 API 基础路径
+tags:
+  - name: 账号与登录
+  - name: 档案与偏好
+  - name: 组织者资格
+  - name: 机会与模板
+  - name: 外部问卷入口
+  - name: 问答
+  - name: 匹配与报名
+  - name: 候补
+  - name: 名单与邀请
+  - name: 到场与完成
+  - name: 参与记录
+  - name: 通知与偏好
+  - name: 举报、审核、治理、统计与导出
+security:
+  - sessionCookie: []
+paths:
+  /auth/register:
+    post:
+      tags: [账号与登录]
+      operationId: registerAccount
+      summary: 注册平台账号
+      x-api-id: AUTH-01
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06]
+      x-use-cases: [UC-01]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 注册成功，返回默认参与者角色
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [DUPLICATE_ACCOUNT, FIELD_INVALID]
+
+  /auth/login:
+    post:
+      tags: [账号与登录]
+      operationId: loginWithPassword
+      summary: 密码登录
+      x-api-id: AUTH-02
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06]
+      x-use-cases: [UC-02]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 建立会话并返回角色能力
+          headers:
+            Set-Cookie:
+              description: HttpOnly、Secure、SameSite=Lax 的 YY_SESSION Cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-error-codes: [INVALID_CREDENTIALS, ACCOUNT_BANNED, ADMIN_ENTRY_REQUIRED, TOO_MANY_ATTEMPTS]
+
+  /auth/logout:
+    post:
+      tags: [账号与登录]
+      operationId: logout
+      summary: 退出登录
+      x-api-id: AUTH-03
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06]
+      x-use-cases: [UC-02]
+      security:
+        - sessionCookie: []
+        - {}
+      responses:
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '204':
+          description: 始终返回 204；会话已失效或未携带 Cookie 时同样成功，前端可安全重试
+      x-error-codes: []
+
+  /auth/github/authorize:
+    get:
+      tags: [账号与登录]
+      operationId: startGitHubAuthorization
+      summary: 发起 GitHub OAuth 授权（适配边界）
+      x-api-id: AUTH-04
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-10]
+      x-use-cases: [UC-02]
+      security: []
+      responses:
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '302':
+          description: 重定向至 GitHub 授权页，state 由服务端一次性生成并绑定会话
+          headers:
+            Location:
+              schema:
+                type: string
+      x-error-codes: []
+
+  /auth/github/callback:
+    get:
+      tags: [账号与登录]
+      operationId: handleGitHubCallback
+      summary: GitHub OAuth 回调（适配边界）
+      x-api-id: AUTH-05
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-10]
+      x-use-cases: [UC-02]
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '302':
+          description: 校验通过后建立会话并跳转首页
+          headers:
+            Location:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '504':
+          description: 授权回调超过 10 秒，不产生半登录状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-error-codes: [OAUTH_FAILED, OAUTH_TIMEOUT]
+
+  /admin/auth/login:
+    post:
+      tags: [账号与登录]
+      operationId: loginAsAdministrator
+      summary: 平台运营者独立入口登录
+      x-api-id: AUTH-06
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06, REQ-21]
+      x-use-cases: [UC-02, UC-27]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 建立管理入口会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-error-codes: [INVALID_CREDENTIALS, ADMIN_ENTRY_REQUIRED, ACCOUNT_BANNED, TOO_MANY_ATTEMPTS]
+
+  /me:
+    get:
+      tags: [账号与登录]
+      operationId: getCurrentUser
+      summary: 获取当前登录账号与能力
+      x-api-id: AUTH-07
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06, REQ-21]
+      x-use-cases: [UC-02]
+      responses:
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 当前账号信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      x-error-codes: []
+
+  /me/profile:
+    get:
+      tags: [档案与偏好]
+      operationId: getMyProfile
+      summary: 查看偏好档案
+      x-api-id: PROF-01
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-03]
+      x-use-cases: [UC-03]
+      responses:
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 档案内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      x-error-codes: []
+    put:
+      tags: [档案与偏好]
+      operationId: updateMyProfile
+      summary: 维护偏好档案
+      x-api-id: PROF-02
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-03]
+      x-use-cases: [UC-03]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 保存后的档案
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FIELD_INVALID, TIME_RANGE_INVALID]
+
+  /me/organizer-application:
+    get:
+      tags: [组织者资格]
+      operationId: getMyOrganizerApplication
+      summary: 查看本人组织者资格申请
+      x-api-id: ROLE-02
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06]
+      x-use-cases: [UC-27]
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 最近一次申请
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerApplication'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [RESOURCE_NOT_FOUND]
+    post:
+      tags: [组织者资格]
+      operationId: submitOrganizerApplication
+      summary: 提交组织者资格申请
+      x-api-id: ROLE-01
+      x-module: 账号与偏好
+      x-increment: v0.1
+      x-requirements: [REQ-06]
+      x-use-cases: [UC-27]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizerApplicationCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 申请已提交
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerApplication'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [STATE_CONFLICT, FIELD_INVALID]
+
+  /admin/organizer-applications:
+    get:
+      tags: [组织者资格]
+      operationId: listOrganizerApplications
+      summary: 查看组织者资格申请（运营者）
+      x-api-id: ROLE-03
+      x-module: 治理
+      x-increment: v0.1
+      x-requirements: [REQ-06, REQ-21]
+      x-use-cases: [UC-27]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 申请分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfOrganizerApplications'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-error-codes: [FORBIDDEN]
+
+  /admin/organizer-applications/{applicationId}/decision:
+    post:
+      tags: [组织者资格]
+      operationId: decideOrganizerApplication
+      summary: 审核组织者资格申请（运营者）
+      x-api-id: ROLE-04
+      x-module: 治理
+      x-increment: v0.1
+      x-requirements: [REQ-06, REQ-21]
+      x-use-cases: [UC-27]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizerApplicationDecisionRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: 审核结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerApplication'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [STATE_CONFLICT, FIELD_INVALID]
+
+  /opportunity-templates/{type}:
+    get:
+      tags: [机会与模板]
+      operationId: getOpportunityTemplate
+      summary: 获取活动类型模板
+      x-api-id: TPL-01
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-02]
+      x-use-cases: [UC-17, UC-18]
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/OpportunityType'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 模板字段与默认值
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [RESOURCE_NOT_FOUND]
+
+  /opportunities:
+    get:
+      tags: [机会与模板]
+      operationId: searchOpportunities
+      summary: 浏览与筛选活动列表
+      x-api-id: OPP-01
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-01, REQ-04]
+      x-use-cases: [UC-04]
+      parameters:
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/OpportunityType'
+        - name: keyword
+          in: query
+          schema:
+            type: string
+        - name: timeFrom
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: timeTo
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 分页列表，未结束在前、已结束在后
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfOpportunitySummaries'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [TIME_RANGE_INVALID, FIELD_INVALID]
+    post:
+      tags: [机会与模板]
+      operationId: publishOpportunity
+      summary: 发布调研或志愿活动
+      x-api-id: OPP-03
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-01, REQ-02, REQ-18]
+      x-use-cases: [UC-17]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: v0.1 直接进入招募中，v0.3 进入待审核
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, FIELD_INVALID, TIME_RANGE_INVALID]
+
+  /opportunities/surveys:
+    post:
+      tags: [外部问卷入口]
+      operationId: publishSurveyEntry
+      summary: 发布线上问卷入口
+      x-api-id: SURVEY-01
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-15, REQ-02, REQ-18]
+      x-use-cases: [UC-18]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SurveyCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 只保存链接与目标人群，不保存题目与答卷
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, LINK_PROTOCOL_INVALID, FIELD_INVALID]
+
+  /opportunities/{opportunityId}:
+    parameters:
+      - $ref: '#/components/parameters/OpportunityId'
+    get:
+      tags: [机会与模板]
+      operationId: getOpportunityDetail
+      summary: 查看活动详情
+      x-api-id: OPP-02
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-05]
+      x-use-cases: [UC-05]
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 当前查看者有权访问的全部字段
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [RESOURCE_NOT_FOUND]
+    patch:
+      tags: [机会与模板]
+      operationId: updateOpportunity
+      summary: 变更活动
+      x-api-id: OPP-04
+      x-module: 机会管理
+      x-increment: v0.2
+      x-requirements: [REQ-02, REQ-11, REQ-13, REQ-18]
+      x-use-cases: [UC-19]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityUpdateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 变更生效；涉及扩大信息公开范围时返回 202 并进入审核
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '202':
+          description: 变更需审核，暂不生效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, TIME_RANGE_INVALID, FIELD_INVALID]
+
+  /opportunities/{opportunityId}/withdraw:
+    post:
+      tags: [机会与模板]
+      operationId: withdrawOpportunity
+      summary: 撤销活动
+      x-api-id: OPP-05
+      x-module: 机会管理
+      x-increment: v0.2
+      x-requirements: [REQ-11, REQ-13]
+      x-use-cases: [UC-19]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 活动状态置为 WITHDRAWN，已有报名置为 INVALIDATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT]
+
+  /opportunities/{opportunityId}/unpublish:
+    post:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: unpublishOpportunity
+      summary: 运营者下架违规活动
+      x-api-id: OPP-06
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-18]
+      x-use-cases: [UC-19, UC-24]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 活动已下架并写入审计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, STATE_CONFLICT]
+
+  /opportunities/{opportunityId}/survey-redirect:
+    get:
+      tags: [外部问卷入口]
+      operationId: resolveSurveyRedirect
+      summary: 获取外部问卷跳转地址
+      x-api-id: SURVEY-02
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-15]
+      x-use-cases: [UC-12]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 校验通过后的跳转地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurveyRedirect'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, STATE_CONFLICT, LINK_PROTOCOL_INVALID]
+
+  /opportunities/{opportunityId}/questions:
+    parameters:
+      - $ref: '#/components/parameters/OpportunityId'
+    get:
+      tags: [问答]
+      operationId: listQuestions
+      summary: 查看活动问答
+      x-api-id: QA-01
+      x-module: 机会管理
+      x-increment: v0.3
+      x-requirements: [REQ-14]
+      x-use-cases: [UC-15]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 问答分页列表，提问者只显示普通用户标识
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfQuestions'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [RESOURCE_NOT_FOUND]
+    post:
+      tags: [问答]
+      operationId: askQuestion
+      summary: 在活动详情页提问
+      x-api-id: QA-02
+      x-module: 机会管理
+      x-increment: v0.3
+      x-requirements: [REQ-14, REQ-13]
+      x-use-cases: [UC-15]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 问题已发布并通知组织者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Question'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [STATE_CONFLICT, CONTENT_INVALID]
+
+  /questions/{questionId}/answers:
+    post:
+      tags: [问答]
+      operationId: answerQuestion
+      summary: 组织者回复问题
+      x-api-id: QA-03
+      x-module: 机会管理
+      x-increment: v0.3
+      x-requirements: [REQ-14, REQ-13]
+      x-use-cases: [UC-15]
+      parameters:
+        - name: questionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 回答已发布并通知提问者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Question'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, CONTENT_INVALID]
+
+  /me/matches:
+    get:
+      tags: [匹配与报名]
+      operationId: listMatches
+      summary: 查看匹配推荐
+      x-api-id: MATCH-01
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-07]
+      x-use-cases: [UC-06]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 资格与时段硬过滤后的推荐列表；档案不完整时为空并带 profileRequired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfMatches'
+      x-error-codes: []
+
+  /opportunities/{opportunityId}/applications:
+    parameters:
+      - $ref: '#/components/parameters/OpportunityId'
+    get:
+      tags: [名单与邀请]
+      operationId: listOpportunityApplications
+      summary: 组织者或运营者查看报名名单
+      x-api-id: LIST-01
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-08, REQ-12]
+      x-use-cases: [UC-20]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ApplicationStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 仅返回模板声明披露的字段，超期联系方式置空
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfApplications'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND]
+    post:
+      tags: [匹配与报名]
+      operationId: submitApplication
+      summary: 报名参与活动
+      x-api-id: APP-01
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-03, REQ-08, REQ-12, REQ-20]
+      x-use-cases: [UC-07, UC-08]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 直接确认模式为 CONFIRMED，审核确认模式为 PENDING 并预占名额
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationCreateResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, SEAT_FULL, SCHEDULE_CONFLICT, DUPLICATE_APPLICATION, STATE_CONFLICT, PROFILE_INCOMPLETE, ELIGIBILITY_FAILED, IDEMPOTENCY_KEY_REUSED]
+
+  /me/applications:
+    get:
+      tags: [匹配与报名]
+      operationId: listMyApplications
+      summary: 查看我的报名
+      x-api-id: APP-02
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-08]
+      x-use-cases: [UC-13]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ApplicationStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 本人报名分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfApplications'
+      x-error-codes: []
+
+  /applications/{applicationId}:
+    get:
+      tags: [匹配与报名]
+      operationId: getApplicationDetail
+      summary: 查看单条报名
+      x-api-id: APP-03
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-08, REQ-12]
+      x-use-cases: [UC-13, UC-20]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 按调用者身份返回字段：本人完整，组织者仅披露字段，运营者不含联系方式
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND]
+
+  /applications/{applicationId}/cancel:
+    post:
+      tags: [匹配与报名]
+      operationId: cancelApplication
+      summary: 取消报名
+      x-api-id: APP-04
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-08, REQ-09]
+      x-use-cases: [UC-09]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 报名已取消，名额立即释放并触发候补补位判断
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationCancelResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, STATE_CONFLICT, IDEMPOTENCY_KEY_REUSED]
+
+  /applications/{applicationId}/decision:
+    post:
+      tags: [名单与邀请]
+      operationId: decideApplication
+      summary: 组织者确认或拒绝待审核报名
+      x-api-id: LIST-02
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-08, REQ-09, REQ-12]
+      x-use-cases: [UC-20]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationDecisionRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 确认后转为已确认且不再扣减；拒绝后释放预占并补位
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, FIELD_INVALID, IDEMPOTENCY_KEY_REUSED]
+
+  /opportunities/{opportunityId}/waitlist:
+    post:
+      tags: [候补]
+      operationId: joinWaitlist
+      summary: 加入候补队列
+      x-api-id: WL-01
+      x-module: 候补
+      x-increment: v0.2
+      x-requirements: [REQ-09]
+      x-use-cases: [UC-10]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 返回可见排队序号；同一键重试返回首次结果，不重复入队
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistEntry'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, DUPLICATE_APPLICATION, STATE_CONFLICT, PROFILE_INCOMPLETE, IDEMPOTENCY_KEY_REUSED]
+
+  /opportunities/{opportunityId}/waitlist/me:
+    delete:
+      tags: [候补]
+      operationId: leaveWaitlist
+      summary: 主动退出候补
+      x-api-id: WL-02
+      x-module: 候补
+      x-increment: v0.2
+      x-requirements: [REQ-09]
+      x-use-cases: [UC-10]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '204':
+          description: 已退出，后续序号由服务端重算
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [RESOURCE_NOT_FOUND]
+
+  /me/waitlist:
+    get:
+      tags: [候补]
+      operationId: listMyWaitlist
+      summary: 查看我的候补
+      x-api-id: WL-03
+      x-module: 候补
+      x-increment: v0.2
+      x-requirements: [REQ-09]
+      x-use-cases: [UC-10]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 本人候补分页列表，含服务端计算的补位确认时限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfWaitlistEntries'
+      x-error-codes: []
+
+  /opportunities/{opportunityId}/candidates:
+    get:
+      tags: [名单与邀请]
+      operationId: listAnonymousCandidates
+      summary: 查看匿名候选池
+      x-api-id: LIST-03
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-17]
+      x-use-cases: [UC-21]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+        - name: grade
+          in: query
+          schema:
+            type: string
+        - name: major
+          in: query
+          schema:
+            type: string
+        - name: skill
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 只含年级、专业、技能标签，不含姓名与联系方式
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfCandidates'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [FORBIDDEN, CANDIDATE_POOL_DISABLED]
+
+  /opportunities/{opportunityId}/invitations:
+    post:
+      tags: [名单与邀请]
+      operationId: createInvitations
+      summary: 从匿名候选池发起定向邀请（全部成功或全部不发出）
+      description: 原子性规则：候选全部通过校验且名额足够时才发出整批邀请；任一候选已邀请或已报名返回 409 STATE_CONFLICT
+        （details.candidateIds 列出冲突候选），名额不足返回 409 SEAT_FULL，两种情况都不发出任何邀请。
+      x-api-id: INV-01
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-17, REQ-08]
+      x-use-cases: [UC-21]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreateRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 邀请已发出并原子预占名额
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationCreateResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, CANDIDATE_POOL_DISABLED, SEAT_FULL, FIELD_INVALID, IDEMPOTENCY_KEY_REUSED]
+
+  /me/invitations:
+    get:
+      tags: [名单与邀请]
+      operationId: listMyInvitations
+      summary: 查看我的定向邀请
+      x-api-id: INV-02
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-17]
+      x-use-cases: [UC-11]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/InvitationStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 本人邀请分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfInvitations'
+      x-error-codes: []
+
+  /invitations/{invitationId}/accept:
+    post:
+      tags: [名单与邀请]
+      operationId: acceptInvitation
+      summary: 接受定向邀请
+      x-api-id: INV-03
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-17, REQ-08]
+      x-use-cases: [UC-11]
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 生成已确认报名，名额在发出邀请时已预占
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationAcceptResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, STATE_CONFLICT, IDEMPOTENCY_KEY_REUSED]
+
+  /invitations/{invitationId}/decline:
+    post:
+      tags: [名单与邀请]
+      operationId: declineInvitation
+      summary: 拒绝定向邀请
+      x-api-id: INV-04
+      x-module: 匹配报名
+      x-increment: v0.2
+      x-requirements: [REQ-17]
+      x-use-cases: [UC-11]
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 邀请已拒绝，名额释放且不产生负面记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationDeclineResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, IDEMPOTENCY_KEY_REUSED]
+
+  /opportunities/{opportunityId}/attendance:
+    patch:
+      tags: [到场与完成]
+      operationId: recordAttendance
+      summary: 组织者分批登记到场或缺席（只更新本次列出的记录）
+      description: 部分更新语义：只更新 records 中列出的报名，未列出的保持原值；同一 applicationId 再次登记覆盖该条状态。
+        组织者分批登记时每批使用新的 Idempotency-Key，失败重试复用原键；同一键用于不同批次返回 409 IDEMPOTENCY_KEY_REUSED。
+        响应中的计数为累计值。
+      x-api-id: ATT-01
+      x-module: 记录
+      x-increment: v0.3
+      x-requirements: [REQ-16, REQ-12]
+      x-use-cases: [UC-22]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 登记结果，计数为活动累计值；活动未结束时 completionAllowed 为 false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, FIELD_INVALID, IDEMPOTENCY_KEY_REUSED]
+
+  /opportunities/{opportunityId}/completion:
+    post:
+      tags: [到场与完成]
+      operationId: confirmCompletion
+      summary: 组织者确认活动完成
+      x-api-id: ATT-02
+      x-module: 记录
+      x-increment: v0.3
+      x-requirements: [REQ-16, REQ-11]
+      x-use-cases: [UC-22]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 到场者记为完成，未到场者记为缺席
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompletionResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, IDEMPOTENCY_KEY_REUSED]
+
+  /me/participations:
+    get:
+      tags: [参与记录]
+      operationId: listMyParticipations
+      summary: 查看参与记录
+      x-api-id: REC-01
+      x-module: 记录
+      x-increment: v0.3
+      x-requirements: [REQ-11]
+      x-use-cases: [UC-13]
+      parameters:
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/OpportunityType'
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 按时间倒序，撤销活动标注失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfParticipationRecords'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [TIME_RANGE_INVALID]
+
+  /me/participations/export:
+    get:
+      tags: [参与记录]
+      operationId: exportMyParticipations
+      summary: 导出本人参与记录
+      x-api-id: REC-02
+      x-module: 记录
+      x-increment: v0.3
+      x-requirements: [REQ-11]
+      x-use-cases: [UC-13]
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 只含本人记录的 CSV
+          content:
+            text/csv:
+              schema:
+                type: string
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FIELD_INVALID, TIME_RANGE_INVALID]
+
+  /me/notifications:
+    get:
+      tags: [通知与偏好]
+      operationId: listMyNotifications
+      summary: 查看站内通知
+      x-api-id: NTF-01
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 通知分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfNotifications'
+      x-error-codes: []
+
+  /me/notifications/unread-count:
+    get:
+      tags: [通知与偏好]
+      operationId: getUnreadNotificationCount
+      summary: 查看未读数量
+      x-api-id: NTF-02
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 未读数量
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+      x-error-codes: []
+
+  /me/notifications/{notificationId}/read:
+    post:
+      tags: [通知与偏好]
+      operationId: markNotificationRead
+      summary: 标记单条通知已读
+      x-api-id: NTF-03
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '204':
+          description: 已读，重复调用幂等
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND]
+
+  /me/notifications/read-all:
+    post:
+      tags: [通知与偏好]
+      operationId: markAllNotificationsRead
+      summary: 全部标记已读
+      x-api-id: NTF-04
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '204':
+          description: 已全部标记已读
+      x-error-codes: []
+
+  /me/notification-preferences:
+    put:
+      tags: [通知与偏好]
+      operationId: updateNotificationPreferences
+      summary: 设置邮件通知开关
+      x-api-id: PREF-01
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferenceRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 保存后的通知偏好
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreference'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [EMAIL_NOT_VERIFIED, FIELD_INVALID]
+
+  /me/email-verifications:
+    post:
+      tags: [通知与偏好]
+      operationId: requestEmailVerification
+      summary: 发起收件邮箱验证
+      x-api-id: PREF-02
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '202':
+          description: 验证邮件已通过 Outbox 入队
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailVerificationPending'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FIELD_INVALID]
+
+  /me/email-verifications/confirm:
+    post:
+      tags: [通知与偏好]
+      operationId: confirmEmailVerification
+      summary: 确认收件邮箱
+      x-api-id: PREF-03
+      x-module: 通知
+      x-increment: v0.3
+      x-requirements: [REQ-13]
+      x-use-cases: [UC-14]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationConfirmRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 邮箱已验证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailVerified'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FIELD_INVALID]
+
+  /opportunities/{opportunityId}/reports:
+    post:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: reportOpportunity
+      summary: 举报异常活动
+      x-api-id: RPT-01
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-18]
+      x-use-cases: [UC-16]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '201':
+          description: 生成待处理举报
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [RESOURCE_NOT_FOUND, DUPLICATE_REPORT, FIELD_INVALID, IDEMPOTENCY_KEY_REUSED]
+
+  /admin/reports:
+    get:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: listReports
+      summary: 查看举报列表（运营者）
+      x-api-id: RPT-02
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-18]
+      x-use-cases: [UC-24]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ReportStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 举报分页列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfReports'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-error-codes: [FORBIDDEN]
+
+  /admin/reports/{reportId}/decision:
+    post:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: decideReport
+      summary: 处理举报（运营者）
+      x-api-id: RPT-03
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-18, REQ-13]
+      x-use-cases: [UC-24]
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportDecisionRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 举报已关闭并写入审计，同时通知举报人与组织者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, FIELD_INVALID]
+
+  /admin/opportunities:
+    get:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: listOpportunitiesForReview
+      summary: 查看待审核活动（运营者）
+      x-api-id: ADM-01
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-18]
+      x-use-cases: [UC-23]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OpportunityStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 含模板完整性检查结果的待审核列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfAdminOpportunities'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-error-codes: [FORBIDDEN]
+
+  /admin/opportunities/{opportunityId}/review:
+    post:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: reviewOpportunity
+      summary: 审核活动发布（运营者）
+      x-api-id: ADM-02
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-18, REQ-01]
+      x-use-cases: [UC-23]
+      parameters:
+        - $ref: '#/components/parameters/OpportunityId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityReviewRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 通过后进入招募中，驳回后为已驳回并通知组织者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, STATE_CONFLICT, FIELD_INVALID]
+
+  /admin/accounts:
+    get:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: searchAccounts
+      summary: 检索账号（运营者）
+      x-api-id: USR-01
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-21]
+      x-use-cases: [UC-27]
+      parameters:
+        - name: keyword
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+        - name: organizerQualified
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 账号摘要分页列表，不含隐私字段
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfAccounts'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-error-codes: [FORBIDDEN]
+
+  /admin/accounts/{accountId}/actions:
+    post:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: takeAccountAction
+      summary: 账号处置（运营者）
+      x-api-id: USR-02
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-21, REQ-06]
+      x-use-cases: [UC-27]
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountActionRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 处置已执行并写入审计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountActionResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, STATE_CONFLICT, SELF_ACTION_NOT_ALLOWED, FIELD_INVALID, IDEMPOTENCY_KEY_REUSED]
+
+  /admin/statistics/operations:
+    get:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: getOperationStatistics
+      summary: 查看去标识化运营统计（运营者）
+      x-api-id: STAT-01
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-19]
+      x-use-cases: [UC-25]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 四类聚合指标，样本不足的维度被抑制
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationStatistics'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, TIME_RANGE_INVALID]
+
+  /admin/exports:
+    post:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: createExport
+      summary: 创建名单导出任务（运营者）
+      x-api-id: EXP-01
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-12]
+      x-use-cases: [UC-26]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '202':
+          description: 导出任务已创建，写入审计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportTask'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+      x-error-codes: [FORBIDDEN, EXPORT_NOT_AUTHORIZED, FIELD_INVALID, IDEMPOTENCY_KEY_REUSED]
+
+  /admin/exports/{exportId}/download:
+    get:
+      tags: [举报、审核、治理、统计与导出]
+      operationId: downloadExport
+      summary: 下载导出文件（运营者）
+      x-api-id: EXP-02
+      x-module: 治理
+      x-increment: v0.3
+      x-requirements: [REQ-12]
+      x-use-cases: [UC-26]
+      parameters:
+        - name: exportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: CSV 文件，超期联系方式列置空
+          content:
+            text/csv:
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      x-error-codes: [FORBIDDEN, RESOURCE_NOT_FOUND, STATE_CONFLICT]
+
+  /me/opportunities:
+    get:
+      tags: [机会与模板]
+      operationId: listMyOpportunities
+      summary: 查看本人发布的活动
+      x-api-id: OPP-07
+      x-module: 机会管理
+      x-increment: v0.1
+      x-requirements: [REQ-01, REQ-02]
+      x-use-cases: [UC-17, UC-19]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OpportunityStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '200':
+          description: 本人发布记录，含草稿与已驳回
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfOpportunitySummaries'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-error-codes: [FORBIDDEN]
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: YY_SESSION
+      description: 登录后由服务端设置的 HttpOnly 会话 Cookie
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: 页码，从 1 开始
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Size:
+      name: size
+      in: query
+      description: 每页条数，最大 20（REQ-04）
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 客户端生成的 UUID，用于写接口幂等
+      schema:
+        type: string
+        format: uuid
+    OpportunityId:
+      name: opportunityId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ApplicationId:
+      name: applicationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Unauthorized:
+      description: 未登录或会话失效，响应不含业务数据
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 角色能力不足或资源归属不符，并写入审计；账号封禁由会话撤销处理，登录入口返回 403 ACCOUNT_BANNED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 资源不存在或对调用者不可见
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 名额已满、重复提交或非法状态流转
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnprocessableEntity:
+      description: 字段校验失败或业务前置条件不满足
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: 登录失败达阈值或触发限流
+      headers:
+        Retry-After:
+          description: 建议重试等待秒数
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    BadRequest:
+      description: 请求体无法解析或类型不匹配
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: 未预期异常，traceId 用于定位
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: 依赖的外部服务不可用且无法降级
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: SEAT_FULL
+        message:
+          type: string
+          example: 名额已满，可加入候补
+        field:
+          type: string
+          nullable: true
+          example: schedule.startAt
+        traceId:
+          type: string
+          example: b3f1c2d4e5a6
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    PageMeta:
+      type: object
+      required: [page, size, total, totalPages]
+      properties:
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+
+    OpportunityType:
+      type: string
+      enum: [RESEARCH, VOLUNTEER, SURVEY]
+    OpportunityStatus:
+      type: string
+      enum: [DRAFT, PENDING_REVIEW, REJECTED, RECRUITING, IN_PROGRESS, ENDED, WITHDRAWN]
+    ApplicationStatus:
+      type: string
+      enum: [PENDING, CONFIRMED, REJECTED, EXPIRED, CANCELLED, COMPLETED, ABSENT, INVALIDATED]
+    ApplicationMode:
+      type: string
+      enum: [DIRECT, REVIEW]
+    InvitationStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED, EXPIRED, INVALIDATED]
+    WaitlistStatus:
+      type: string
+      enum: [WAITING, PROMOTED, CANCELLED, EXPIRED]
+    ReportStatus:
+      type: string
+      enum: [PENDING, IN_PROGRESS, UPHELD, DISMISSED, MERGED]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, BANNED]
+    Role:
+      type: string
+      enum: [PARTICIPANT, ORGANIZER, ADMIN]
+
+    RegisterRequest:
+      type: object
+      required: [accountName, password]
+      properties:
+        accountName:
+          type: string
+          minLength: 4
+          maxLength: 32
+        password:
+          type: string
+          minLength: 8
+        displayName:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [accountName, password]
+      properties:
+        accountName:
+          type: string
+        password:
+          type: string
+
+    SessionInfo:
+      type: object
+      required: [accountId, roles, accountStatus, entry, expiresAt]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        entry:
+          type: string
+          enum: [USER, ADMIN]
+        expiresAt:
+          type: string
+          format: date-time
+
+    Me:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        profileCompleted:
+          type: boolean
+        emailVerified:
+          type: boolean
+        mailNotificationEnabled:
+          type: boolean
+
+    AvailabilityWindow:
+      type: object
+      required: [startAt, endAt, available]
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        available:
+          type: boolean
+
+    ProfileBasic:
+      type: object
+      required: [studentNo, name, phone, className, grade, major]
+      properties:
+        studentNo:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        className:
+          type: string
+        grade:
+          type: string
+        major:
+          type: string
+
+    ProfileUpdateRequest:
+      type: object
+      required: [basic, interests, skills, availability]
+      properties:
+        basic:
+          $ref: '#/components/schemas/ProfileBasic'
+        interests:
+          type: array
+          items:
+            type: string
+        skills:
+          type: array
+          items:
+            type: string
+        availability:
+          type: array
+          description: 同一档案内的时段不得重叠或倒置，否则返回 422 TIME_RANGE_INVALID
+          items:
+            $ref: '#/components/schemas/AvailabilityWindow'
+
+    Profile:
+      type: object
+      required: [basic, interests, skills, availability, profileCompleted]
+      properties:
+        basic:
+          $ref: '#/components/schemas/ProfileBasic'
+        interests:
+          type: array
+          items:
+            type: string
+        skills:
+          type: array
+          items:
+            type: string
+        availability:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailabilityWindow'
+        profileCompleted:
+          type: boolean
+          description: 由服务端按档案内容计算，客户端不得提交或改写
+
+    OrganizerApplicationCreateRequest:
+      type: object
+      required: [statement]
+      properties:
+        statement:
+          type: string
+          maxLength: 500
+
+    OrganizerApplication:
+      type: object
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        statement:
+          type: string
+        reviewConclusion:
+          type: string
+          nullable: true
+        submittedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    PageOfOrganizerApplications:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/OrganizerApplication'
+
+    OrganizerApplicationDecisionRequest:
+      type: object
+      required: [decision]
+      description: decision=REJECT 时 reason 必填，缺失返回 422 FIELD_INVALID；decision=APPROVE 时 reason 可省略
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        reason:
+          type: string
+          maxLength: 500
+
+    TemplateField:
+      type: object
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        dataType:
+          type: string
+          enum: [STRING, TEXT, DATE, NUMBER, ENUM, BOOLEAN]
+        required:
+          type: boolean
+        visibleToOrganizer:
+          type: boolean
+        options:
+          type: array
+          items:
+            type: string
+
+    Template:
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/OpportunityType'
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateField'
+        requiresConsentNotice:
+          type: boolean
+        candidatePoolDefault:
+          type: boolean
+          example: false
+        applicationModeDefault:
+          $ref: '#/components/schemas/ApplicationMode'
+
+    Schedule:
+      type: object
+      required: [startAt, endAt]
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        location:
+          type: string
+          nullable: true
+        durationMinutes:
+          type: integer
+          nullable: true
+
+    OpportunitySummary:
+      type: object
+      properties:
+        opportunityId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        type:
+          $ref: '#/components/schemas/OpportunityType'
+        status:
+          $ref: '#/components/schemas/OpportunityStatus'
+        startAt:
+          type: string
+          format: date-time
+          nullable: true
+        endAt:
+          type: string
+          format: date-time
+          nullable: true
+        location:
+          type: string
+          nullable: true
+        capacity:
+          type: integer
+          nullable: true
+        remainingSeats:
+          type: integer
+          nullable: true
+        applicationMode:
+          $ref: '#/components/schemas/ApplicationMode'
+        candidatePoolEnabled:
+          type: boolean
+
+    PageOfOpportunitySummaries:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/OpportunitySummary'
+
+    OpportunityDetail:
+      allOf:
+        - $ref: '#/components/schemas/OpportunitySummary'
+        - type: object
+          properties:
+            description:
+              type: string
+            schedules:
+              type: array
+              items:
+                $ref: '#/components/schemas/Schedule'
+            eligibilityRequirements:
+              type: string
+              nullable: true
+            itemRequirements:
+              type: string
+              nullable: true
+            disclosureFields:
+              type: array
+              items:
+                type: string
+            consentNotice:
+              type: string
+              nullable: true
+            dataUsage:
+              type: string
+              nullable: true
+            confidentiality:
+              type: string
+              nullable: true
+            surveyEntry:
+              $ref: '#/components/schemas/SurveyRedirect'
+            viewerCanApply:
+              type: boolean
+            reviewRequired:
+              type: boolean
+            rejectionReason:
+              type: string
+              nullable: true
+
+    OpportunityCreateRequest:
+      type: object
+      required: [type, title, description, schedules, capacity, applicationMode]
+      properties:
+        type:
+          type: string
+          enum: [RESEARCH, VOLUNTEER]
+        title:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+        schedules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Schedule'
+        capacity:
+          type: integer
+          minimum: 1
+        eligibilityRequirements:
+          type: string
+        itemRequirements:
+          type: string
+        disclosureFields:
+          type: array
+          items:
+            type: string
+        consentNotice:
+          type: string
+        dataUsage:
+          type: string
+        confidentiality:
+          type: string
+        candidatePoolEnabled:
+          type: boolean
+          default: false
+        applicationMode:
+          $ref: '#/components/schemas/ApplicationMode'
+
+    OpportunityUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        schedules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Schedule'
+        capacity:
+          type: integer
+          minimum: 1
+        eligibilityRequirements:
+          type: string
+        itemRequirements:
+          type: string
+        disclosureFields:
+          type: array
+          items:
+            type: string
+        candidatePoolEnabled:
+          type: boolean
+        applicationMode:
+          $ref: '#/components/schemas/ApplicationMode'
+
+    SurveyCreateRequest:
+      type: object
+      required: [title, deadline, surveyUrl, audience]
+      description: audience 允许为空对象，表示面向全体参与者，此时必须同时提交 confirmAllAudience=true，否则返回 422 FIELD_INVALID
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        deadline:
+          type: string
+          format: date-time
+        audience:
+          type: object
+          properties:
+            grades:
+              type: array
+              items:
+                type: string
+            majors:
+              type: array
+              items:
+                type: string
+        confirmAllAudience:
+          type: boolean
+          default: false
+        surveyUrl:
+          type: string
+          format: uri
+
+    SurveyRedirect:
+      type: object
+      required: [redirectUrl, expiresAt]
+      properties:
+        redirectUrl:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+
+    QuestionCreateRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 1000
+
+    Question:
+      type: object
+      properties:
+        questionId:
+          type: string
+          format: uuid
+        opportunityId:
+          type: string
+          format: uuid
+        content:
+          type: string
+        askerDisplayName:
+          type: string
+        askedAt:
+          type: string
+          format: date-time
+        answer:
+          type: string
+          nullable: true
+        answeredAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    PageOfQuestions:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Question'
+
+    MatchItem:
+      type: object
+      properties:
+        opportunityId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        type:
+          $ref: '#/components/schemas/OpportunityType'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        matchScore:
+          type: number
+          format: float
+        conflict:
+          type: object
+          properties:
+            hasConflict:
+              type: boolean
+            conflictingOpportunityIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+            reason:
+              type: string
+
+    PageOfMatches:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            profileRequired:
+              type: boolean
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/MatchItem'
+
+    ApplicationCreateRequest:
+      type: object
+      required: [contactSnapshot, disclosureConsent]
+      properties:
+        contactSnapshot:
+          type: object
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+            className:
+              type: string
+            grade:
+              type: string
+            major:
+              type: string
+        disclosureConsent:
+          type: boolean
+          enum: [true]
+          description: 报名必须同意向组织者披露模板声明字段，只接受 true
+        extraFields:
+          type: object
+          additionalProperties: true
+
+    ApplicationCreateResponse:
+      type: object
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        remainingSeats:
+          type: integer
+        waitlistAvailable:
+          type: boolean
+
+    Application:
+      type: object
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        opportunityId:
+          type: string
+          format: uuid
+        opportunityTitle:
+          type: string
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        submittedAt:
+          type: string
+          format: date-time
+        startAt:
+          type: string
+          format: date-time
+          nullable: true
+        endAt:
+          type: string
+          format: date-time
+          nullable: true
+        contact:
+          type: object
+          nullable: true
+          properties:
+            name:
+              type: string
+            phone:
+              type: string
+        contactExpired:
+          type: boolean
+        conflict:
+          type: object
+          nullable: true
+          properties:
+            hasConflict:
+              type: boolean
+            conflictingOpportunityIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+            reason:
+              type: string
+
+    PageOfApplications:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Application'
+
+    ApplicationCancelResponse:
+      type: object
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        remainingSeats:
+          type: integer
+        promotedWaitlistEntry:
+          $ref: '#/components/schemas/WaitlistEntry'
+
+    ApplicationDecisionRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [CONFIRM, REJECT]
+        reason:
+          type: string
+          maxLength: 500
+
+    WaitlistEntry:
+      type: object
+      properties:
+        waitlistId:
+          type: string
+          format: uuid
+        opportunityId:
+          type: string
+          format: uuid
+        opportunityTitle:
+          type: string
+        position:
+          type: integer
+        status:
+          $ref: '#/components/schemas/WaitlistStatus'
+        joinedAt:
+          type: string
+          format: date-time
+        promotionDeadline:
+          type: string
+          format: date-time
+          nullable: true
+
+    PageOfWaitlistEntries:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/WaitlistEntry'
+
+    CandidateSummary:
+      type: object
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        grade:
+          type: string
+        major:
+          type: string
+        skills:
+          type: array
+          items:
+            type: string
+        matchScore:
+          type: number
+          format: float
+        invited:
+          type: boolean
+
+    PageOfCandidates:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CandidateSummary'
+
+    InvitationCreateRequest:
+      type: object
+      required: [candidateIds, expiresAt]
+      properties:
+        candidateIds:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+
+    InvitationCreateResponse:
+      type: object
+      properties:
+        invitationIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        reservedSeats:
+          type: integer
+
+    Invitation:
+      type: object
+      properties:
+        invitationId:
+          type: string
+          format: uuid
+        opportunityId:
+          type: string
+          format: uuid
+        opportunityTitle:
+          type: string
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        expiresAt:
+          type: string
+          format: date-time
+        candidateSummary:
+          type: string
+
+    PageOfInvitations:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Invitation'
+
+    InvitationAcceptResponse:
+      type: object
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        seatReserved:
+          type: boolean
+
+    InvitationDeclineResponse:
+      type: object
+      properties:
+        invitationId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        releasedSeats:
+          type: integer
+
+    AttendanceRecordInput:
+      type: object
+      required: [applicationId, attendance]
+      properties:
+        applicationId:
+          type: string
+          format: uuid
+        attendance:
+          type: string
+          enum: [ATTENDED, ABSENT]
+
+    AttendanceRequest:
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AttendanceRecordInput'
+
+    AttendanceResponse:
+      type: object
+      properties:
+        opportunityId:
+          type: string
+          format: uuid
+        registeredCount:
+          type: integer
+        attendedCount:
+          type: integer
+        absentCount:
+          type: integer
+        completionAllowed:
+          type: boolean
+
+    CompletionResponse:
+      type: object
+      properties:
+        opportunityId:
+          type: string
+          format: uuid
+        completedCount:
+          type: integer
+        absentCount:
+          type: integer
+        confirmedAt:
+          type: string
+          format: date-time
+
+    ParticipationRecord:
+      type: object
+      properties:
+        recordId:
+          type: string
+          format: uuid
+        opportunityId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        type:
+          $ref: '#/components/schemas/OpportunityType'
+        role:
+          type: string
+          enum: [PARTICIPANT, ORGANIZER]
+        startAt:
+          type: string
+          format: date-time
+          nullable: true
+        endAt:
+          type: string
+          format: date-time
+          nullable: true
+        organizer:
+          type: string
+          nullable: true
+        completionStatus:
+          $ref: '#/components/schemas/ApplicationStatus'
+        invalidated:
+          type: boolean
+
+    PageOfParticipationRecords:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ParticipationRecord'
+
+    Notification:
+      type: object
+      properties:
+        notificationId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          enum:
+            - INVITATION
+            - APPLICATION_CONFIRMED
+            - APPLICATION_CANCELLED
+            - WAITLIST_PROMOTED
+            - INVITATION_EXPIRING
+            - OPPORTUNITY_CHANGED
+            - OPPORTUNITY_WITHDRAWN
+            - COMPLETION_CONFIRMED
+            - QA_ANSWERED
+            - REPORT_RESULT
+        title:
+          type: string
+        body:
+          type: string
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    PageOfNotifications:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Notification'
+
+    UnreadCount:
+      type: object
+      properties:
+        unread:
+          type: integer
+
+    NotificationPreferenceRequest:
+      type: object
+      required: [mailEnabled]
+      properties:
+        mailEnabled:
+          type: boolean
+        mailAddress:
+          type: string
+          format: email
+          nullable: true
+
+    NotificationPreference:
+      type: object
+      properties:
+        mailEnabled:
+          type: boolean
+        mailAddress:
+          type: string
+          nullable: true
+        emailVerified:
+          type: boolean
+
+    EmailVerificationRequest:
+      type: object
+      required: [mailAddress]
+      properties:
+        mailAddress:
+          type: string
+          format: email
+
+    EmailVerificationPending:
+      type: object
+      properties:
+        mailAddress:
+          type: string
+        status:
+          type: string
+          enum: [PENDING]
+
+    EmailVerificationConfirmRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+
+    EmailVerified:
+      type: object
+      properties:
+        emailVerified:
+          type: boolean
+
+    ReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+
+    Report:
+      type: object
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        opportunityId:
+          type: string
+          format: uuid
+        opportunityTitle:
+          type: string
+        reason:
+          type: string
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        createdAt:
+          type: string
+          format: date-time
+        mergedInto:
+          type: string
+          format: uuid
+          nullable: true
+        decision:
+          type: object
+          nullable: true
+          properties:
+            action:
+              type: string
+              enum: [WARN, UNPUBLISH, DISMISS]
+            conclusion:
+              type: string
+            decidedAt:
+              type: string
+              format: date-time
+
+    PageOfReports:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Report'
+
+    ReportDecisionRequest:
+      type: object
+      required: [action, conclusion]
+      properties:
+        action:
+          type: string
+          enum: [WARN, UNPUBLISH, DISMISS]
+        conclusion:
+          type: string
+          maxLength: 500
+
+    AdminOpportunity:
+      allOf:
+        - $ref: '#/components/schemas/OpportunityDetail'
+        - type: object
+          properties:
+            templateCheck:
+              type: object
+              properties:
+                passed:
+                  type: boolean
+                missingFields:
+                  type: array
+                  items:
+                    type: string
+                duplicateHint:
+                  type: string
+                  nullable: true
+
+    PageOfAdminOpportunities:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AdminOpportunity'
+
+    OpportunityReviewRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+        reason:
+          type: string
+          maxLength: 500
+
+    AccountSummary:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        organizerQualified:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    PageOfAccounts:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AccountSummary'
+
+    AccountActionRequest:
+      type: object
+      required: [action, reason]
+      properties:
+        action:
+          type: string
+          enum: [BAN, UNBAN, REVOKE_ORGANIZER]
+        reason:
+          type: string
+          maxLength: 500
+
+    AccountActionResponse:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        organizerQualified:
+          type: boolean
+        decidedAt:
+          type: string
+          format: date-time
+        auditId:
+          type: string
+          format: uuid
+
+    OperationStatistics:
+      type: object
+      properties:
+        range:
+          type: object
+          properties:
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+        metrics:
+          type: object
+          properties:
+            applications:
+              type: integer
+            attendanceRate:
+              type: object
+              properties:
+                value:
+                  type: number
+                  nullable: true
+                suppressed:
+                  type: boolean
+            typeDistribution:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    $ref: '#/components/schemas/OpportunityType'
+                  count:
+                    type: integer
+                    nullable: true
+                  ratio:
+                    type: number
+                    nullable: true
+                  suppressed:
+                    type: boolean
+            gradeRatio:
+              type: array
+              items:
+                type: object
+                properties:
+                  grade:
+                    type: string
+                  ratio:
+                    type: number
+                    nullable: true
+                  suppressed:
+                    type: boolean
+        generatedAt:
+          type: string
+          format: date-time
+
+    ExportRequest:
+      type: object
+      required: [opportunityId, fields]
+      properties:
+        opportunityId:
+          type: string
+          format: uuid
+        fields:
+          type: array
+          minItems: 1
+          items:
+            type: string
+
+    ExportTask:
+      type: object
+      properties:
+        exportId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, READY, EXPIRED]
+        opportunityId:
+          type: string
+          format: uuid
+        fields:
+          type: array
+          items:
+            type: string
+        recordCount:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        auditId:
+          type: string
+          format: uuid
