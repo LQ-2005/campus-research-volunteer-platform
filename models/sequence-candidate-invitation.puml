@@ -23,12 +23,23 @@ else 可用
   CandidateService --> UI : 返回年级、专业、技能标签摘要
   Organizer -> UI : 选择候选人与有效期
   UI -> CandidateService : 发起定向邀请
-  CandidateService -> DB : 检查名额并保存邀请
-  DB --> CandidateService : 返回邀请结果
-  CandidateService -> NotificationService : 生成邀请通知
-  NotificationService -> DB : 写入站内通知与邮件任务
-  DB --> NotificationService : 已写入
-  UI --> Organizer : 显示邀请已发出
+  CandidateService -> DB : 锁定活动，读取最新余量、候选状态和截止时间
+  DB --> CandidateService : 返回复核数据
+  alt 已截止、候选冲突或余量不足
+    CandidateService --> UI : 整批拒绝，未预占
+  else 全部满足
+    CandidateService -> DB : 原子预占整批名额并写入待接受邀请
+    DB --> CandidateService : 返回邀请编号
+    opt v0.3 通知
+      CandidateService -> NotificationService : 生成邀请通知
+      NotificationService -> DB : 同事务写入站内通知与适用的邮件任务
+      DB --> NotificationService : 已写入
+    end
+    CandidateService -> DB : 提交事务
+    DB --> CandidateService : 已提交
+    CandidateService --> UI : 返回整批邀请编号
+    UI --> Organizer : 显示邀请已发出
+  end
 end
 
 legend bottom

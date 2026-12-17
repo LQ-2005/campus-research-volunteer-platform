@@ -21,12 +21,12 @@ alt 活动已撤销或下架
   OpportunityService --> UI : 返回不可参与状态
   UI --> User : 显示提示并禁用报名入口
 else 活动有效
-  OpportunityService --> UI : 返回完整字段与报名披露范围
+  OpportunityService --> UI : 返回必要字段、披露范围及问卷入口标记，不返回地址
   UI --> User : 缺省字段显示“未提供”，可报名或返回
 end
 
 legend bottom
-对应用例：UC-05 查看活动详情。关联需求：REQ-05、REQ-12。
+对应用例：UC-05 查看活动详情。关联需求：REQ-04、REQ-05、REQ-12。
 覆盖异常：字段缺失、已截止、已下架和已撤销。查询不改变业务状态。
 endlegend
 @enduml
