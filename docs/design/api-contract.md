@@ -288,9 +288,10 @@
 
 - **TPL-01** 返回模板 `{ type, fields: [{ key, label, dataType, required, visibleToOrganizer, options }], requiresConsentNotice, candidatePoolDefault: false, applicationModeDefault: "REVIEW" }`，`type` 取 `RESEARCH|VOLUNTEER|SURVEY`（REQ-02）。
 - **OPP-01** 查询参数 `type`、`keyword`、`timeFrom`、`timeTo`、`page`、`size`；只返回当前调用者可见的 `RECRUITING|IN_PROGRESS|ENDED` 活动，`ENDED` 排在后面；非法时间区间返回 `422 TIME_RANGE_INVALID`（UC-04 A2）。
-- **OPP-02** 返回 `OpportunityDetail`：基础字段、`remainingSeats`、`eligibilityRequirements`、`itemRequirements`、`disclosureFields`、`consentNotice`、`dataUsage`、`confidentiality`、`applicationMode`、`candidatePoolEnabled`、`surveyEntry`（仅 b 类）、`viewerCanApply`。已截止或已下架时 `viewerCanApply=false` 并返回状态（UC-05 A2/A3）。
-- **OPP-03** 请求包含 `type`、`title`、`description`、`schedules`、`capacity`、`eligibilityRequirements`、`itemRequirements`、`disclosureFields`、`consentNotice`、`dataUsage`、`confidentiality`、`candidatePoolEnabled`、`applicationMode`。调研类缺知情同意、数据用途或保密要求返回 `422 FIELD_INVALID`。响应 `201`，`status` 在 v0.1 为 `RECRUITING`，v0.3 为 `PENDING_REVIEW`（REQ-01、REQ-18）。
-- **OPP-04** 仅允许未开始的活动变更；时间倒置 `422 TIME_RANGE_INVALID`；缩小名额至低于当前占用返回 `409 STATE_CONFLICT`；涉及扩大信息公开范围的变更返回 `202` 与 `reviewRequired=true`（UC-19 A2）。活动已开始返回 `409 STATE_CONFLICT`。
+- **OPP-02** 返回 `OpportunityDetail`：基础字段、`remainingSeats`、`eligibilityRequirements`、`itemRequirements`、`disclosureFields`、`consentNotice`、`dataUsage`、`confidentiality`、`applicationMode`、`candidatePoolEnabled`、`deadline`、`templateVersion`、`surveyEntry`（仅为入口可见性布尔值，非问卷为 false，详情不含外部地址）、`viewerCanApply`。已截止或已下架时 `viewerCanApply=false` 并返回状态（UC-05 A2/A3）。
+- **OPP-03** 请求包含 `type`、`title`、`description`、`deadline`、`schedules`、`capacity`、`eligibilityRequirements`、`itemRequirements`、`disclosureFields`、`consentNotice`、`dataUsage`、`confidentiality`、`candidatePoolEnabled`、`applicationMode`。调研类缺知情同意、数据用途或保密要求返回 `422 FIELD_INVALID`。响应 `201`，`status` 在 v0.1 为 `RECRUITING`，v0.3 为 `PENDING_REVIEW`（REQ-01、REQ-18）。
+- **OPP-04** 允许在活动开始前更新 `deadline` 和时段，省略的字段沿用原值。按合并后的数据校验，时间倒置或截止时间非法返回 `422 TIME_RANGE_INVALID`；缩小名额至低于当前占用返回 `409 STATE_CONFLICT`；涉及扩大信息公开范围的变更返回 `202` 与 `reviewRequired=true`（UC-19 A2）。活动已开始返回 `409 STATE_CONFLICT`。
+- **OPP-03 / OPP-04** 活动至少有一个时段。创建时必填报名截止时间，创建或修改截止时间时须晚于当前时间，且始终不得晚于首次开始。任一时段起止倒置、起止相等或截止越界均返回 `422 TIME_RANGE_INVALID`。到达截止点即停止新报名、入队、发邀及提问。
 - **OPP-05** 撤销活动，`200` 返回 `status: "WITHDRAWN"`；已开始的活动返回 `409 STATE_CONFLICT`（UC-19 A1）。撤销后已有报名置 `INVALIDATED`，参与记录保留并标注失效（REQ-11）。
 - **OPP-06** 运营者下架违规活动，请求 `{ reason }`，`200` 返回 `WITHDRAWN`，写审计（UC-24）。
 - **OPP-07** 返回本人发布的全部活动（含 `DRAFT`、`PENDING_REVIEW`、`REJECTED`），支持 `status` 过滤。
@@ -328,7 +329,7 @@
 | APP-04 | `POST /applications/{applicationId}/cancel` | 本人 | v0.2 | UC-09 |
 
 - **MATCH-01** 返回 `{ items: [{ opportunityId, title, type, startAt, endAt, matchScore, conflict }] }`。资格或时段不满足的机会不出现（硬过滤）；`matchScore` 只影响排序；与已确认活动冲突时 `conflict: { hasConflict: true, conflictingOpportunityIds, reason }`（REQ-07、UC-06 A2）。档案不完整返回 `200` 空列表并带 `profileRequired=true`（不报错）。
-- **APP-01** 请求 `{ contactSnapshot, disclosureConsent: true, extraFields: {} }`，必须带 `Idempotency-Key`。成功 `201` 返回 `{ applicationId, status: "CONFIRMED"|"PENDING", remainingSeats, waitlistAvailable }`。`status` 取决于活动 `applicationMode`：`DIRECT` 直接确认并占额，`REVIEW` 预占并置 `PENDING`。错误：`SEAT_FULL`（含 `waitlistAvailable=true`，UC-07 A1）、`SCHEDULE_CONFLICT`（`details` 含冲突活动与时段，UC-08）、`DUPLICATE_APPLICATION`、`PROFILE_INCOMPLETE`、`ELIGIBILITY_FAILED`、`STATE_CONFLICT`（活动已截止或已下架）。
+- **APP-01** 请求 `{ templateVersion, contactSnapshot, disclosureConsent: true, extraFields: {} }`，必须带 `Idempotency-Key`。成功 `201` 返回 `{ applicationId, status: "CONFIRMED"|"PENDING", remainingSeats, waitlistAvailable }`。`status` 取决于活动 `applicationMode`：`DIRECT` 直接确认并占额，`REVIEW` 预占并置 `PENDING`。错误：`SEAT_FULL`（含 `waitlistAvailable=true`，UC-07 A1）、`SCHEDULE_CONFLICT`（`details` 含冲突活动与时段，UC-08）、`DUPLICATE_APPLICATION`、`PROFILE_INCOMPLETE`、`ELIGIBILITY_FAILED`、`STATE_CONFLICT`（活动已截止或已下架）。
 - **APP-02** 返回本人报名，`status` 取 `PENDING|CONFIRMED|CANCELLED|REJECTED|EXPIRED|COMPLETED|ABSENT|INVALIDATED`。
 - **APP-03** 本人返回完整详情；该活动组织者仅返回披露字段与状态（不含未授权联系方式）；越权返回 `403` 并留痕（UC-20 A1）。
 - **APP-04** 必须带 `Idempotency-Key`。活动已开始返回 `409 STATE_CONFLICT`（UC-09 A1）；已撤销的报名返回 `409 STATE_CONFLICT`（UC-09 A2）。成功 `200` 返回 `{ applicationId, status: "CANCELLED", remainingSeats, promotedWaitlistEntry }`，名额立即释放并触发候补补位判断（REQ-08）。
@@ -341,7 +342,7 @@
 | WL-02 | `DELETE /opportunities/{opportunityId}/waitlist/me` | 本人 | v0.2 | UC-10 |
 | WL-03 | `GET /me/waitlist` | 参与者 | v0.2 | UC-10 |
 
-- **WL-01** 必须带 `Idempotency-Key`。成功 `201` 返回 `{ waitlistId, position, status: "WAITING" }`；同一键重试返回首次结果，不重复入队、不改变序号；不同键重复入队返回 `409 DUPLICATE_APPLICATION`；仍有名额返回 `409 STATE_CONFLICT`。同一活动不重复入队（REQ-09）。
+- **WL-01** 请求体与 APP-01 相同，入队仅保存快照及授权，不占名额，不向组织者披露。必须带 `Idempotency-Key`。成功 `201` 返回 `{ waitlistId, position, status: "WAITING" }`；同一键重试返回首次结果，不重复入队、不改变序号；不同键重复入队返回 `409 DUPLICATE_APPLICATION`；仍有名额返回 `409 STATE_CONFLICT`。同一活动不重复入队（REQ-09）。
 - **WL-02** 主动退出，`204`；退出后后续序号前移，其他记录 `position` 由服务端重算，客户端不缓存序号。
 - **WL-03** 分页返回本人候补 `{ waitlistId, opportunityId, opportunityTitle, position, status, joinedAt, promotionDeadline }`。`promotionDeadline` 为服务端按配置计算的补位确认时限；审核确认模式下若已补位，`status` 变为 `PROMOTED` 并同时出现在「我的报名」`PENDING`（Q-02）。
 
@@ -358,11 +359,11 @@
 | INV-04 | `POST /invitations/{invitationId}/decline` | 受邀者本人 | v0.2 | UC-11 |
 
 - **LIST-01** 只返回模板 `disclosureFields` 声明的字段，`contact` 在保留期外置空（`null` 并在 `contactExpired=true` 标明，UC-20 A2）。支持 `status` 过滤；`applicationMode=DIRECT` 时不返回确认/拒绝操作提示（UC-20 A4）。
-- **LIST-02** 请求 `{ decision: "CONFIRM"|"REJECT", reason }`，必须带 `Idempotency-Key`。`CONFIRM` 将 `PENDING` 转 `CONFIRMED` 且不再扣减名额；`REJECT` 释放预占并触发候补补位。非 `PENDING` 状态返回 `409 STATE_CONFLICT`；非本人活动 `403`；操作写审计（REQ-08、REQ-12）。
+- **LIST-02** 请求 `{ decision: "CONFIRM"|"REJECT", reason }`，必须带 `Idempotency-Key`。`CONFIRM` 先复核已确认时段，冲突返回 `409 SCHEDULE_CONFLICT` 并保留原预占。成功时将 `PENDING` 转 `CONFIRMED` 且不再扣减名额；`REJECT` 释放预占并触发候补补位。非 `PENDING` 状态返回 `409 STATE_CONFLICT`；非本人活动 `403`；操作写审计（REQ-08、REQ-12）。
 - **LIST-03** 只在 `candidatePoolEnabled=true` 时可用，否则 `404 CANDIDATE_POOL_DISABLED`。返回 `{ candidateId, grade, major, skills, matchScore, invited }`，不含姓名、手机号、微信号（REQ-17）。
 - **INV-01** 请求 `{ candidateIds: [], expiresAt }`，必须带 `Idempotency-Key`，同一键重试返回同一批 `invitationIds` 且不重复预占。整批原子处理：候选全部通过校验且名额足够时才发出全部邀请；任一候选已邀请或已报名返回 `409 STATE_CONFLICT`（`details.candidateIds` 列出冲突候选），名额不足返回 `409 SEAT_FULL`（UC-21 A3），两种情况都不发出任何邀请。成功 `201` 返回 `{ invitationIds, expiresAt, reservedSeats }`。预占模型见 §7 D-01。
 - **INV-02** 返回 `{ invitationId, opportunityId, opportunityTitle, status, expiresAt, candidateSummary }`，`status` 取 `PENDING|ACCEPTED|DECLINED|EXPIRED|INVALIDATED`。
-- **INV-03** 必须带 `Idempotency-Key`。接受后生成 `CONFIRMED` 报名，`201` 返回 `{ applicationId, status: "CONFIRMED", seatReserved: true }`；过期返回 `409 STATE_CONFLICT`（`details.reason="EXPIRED"`）；已拒绝或已接受返回 `409 STATE_CONFLICT`。名额已在发出时预占，接受不再二次占额（见 §7 D-01）。
+- **INV-03** 请求体与 APP-01 相同，由本人确认预填内容及披露范围。接受时复核资格及所有时段，不符合资格返回 `422 ELIGIBILITY_FAILED`，冲突返回 `409 SCHEDULE_CONFLICT` 并指出冲突活动及时段。校验失败不生成报名，有效邀请保留预占，可在到期前更正后换键重试或拒绝。必须带 `Idempotency-Key`。接受后生成 `CONFIRMED` 报名，`201` 返回 `{ applicationId, status: "CONFIRMED", seatReserved: true }`；过期返回 `409 STATE_CONFLICT`（`details.reason="EXPIRED"`）；已拒绝或已接受返回 `409 STATE_CONFLICT`。名额已在发出时预占，接受不再二次占额（见 §7 D-01）。
 - **INV-04** 必须带 `Idempotency-Key`。拒绝邀请，`200` 返回 `{ invitationId, status: "DECLINED", releasedSeats }`；同一键重试返回首次结果，名额只释放一次；不产生负面记录（REQ-17）。
 
 ### 5.10 到场与完成
@@ -427,6 +428,7 @@
 - **USR-01** 支持 `keyword`、`status`、`organizerQualified` 过滤，返回 `{ accountId, displayName, accountStatus, organizerQualified, createdAt }`，不返回手机号、邮箱等隐私字段（REQ-21）。
 - **USR-02** 请求 `{ action: "BAN"|"UNBAN"|"REVOKE_ORGANIZER", reason }`，必须带 `Idempotency-Key`。处置自身账号返回 `422 SELF_ACTION_NOT_ALLOWED`（UC-27 A1）；封禁后该账号会话失效，未完成报名由服务端通知组织者（UC-27 A2）。成功 `200` 返回 `{ accountId, accountStatus, organizerQualified, decidedAt, auditId }`，写审计（REQ-21）。
 - **STAT-01** 返回四类聚合指标与样本抑制标记：`{ range, metrics: { applications, attendanceRate: { value, suppressed }, typeDistribution: [{ type, count, ratio, suppressed }], gradeRatio: [{ grade, ratio, suppressed }] }, generatedAt }`。某维度样本低于阈值时 `value=null`、`suppressed=true`，不出现姓名、学号、手机号（REQ-19、UC-25 A1）。
+- 治理模块负责名单导出任务，审计模块负责字段授权和留痕。生成与下载均复核当前权限、字段范围及逐行授权，审计写入失败不得交付。
 - **EXP-01** 请求 `{ opportunityId, fields: [] }`，必须带 `Idempotency-Key`，`202` 返回 `{ exportId, status: "PENDING" }`；无权限返回 `403 EXPORT_NOT_AUTHORIZED`（UC-26 A1）；字段超出授权范围返回 `403 EXPORT_NOT_AUTHORIZED` 并留痕（UC-26 A2）。
 - **EXP-02** 文件就绪返回 `text/csv`，含操作人、时间、活动、字段范围与条数对应的审计记录；未就绪返回 `409 STATE_CONFLICT`；超期联系方式列置空（UC-26 A3）。
 
@@ -434,14 +436,16 @@
 
 ### 6.1 名额与状态
 
-- 容量由机会管理定义，占用由匹配报名统一更新；`PENDING` 与 `CONFIRMED` 均计入容量（`remainingSeats = capacity - held - confirmed`）。
+- 一次报名覆盖一个活动的全部时段，按活动共享容量。机会管理定义容量，匹配报名统一更新占用。待审核报名与待处理邀请均计入 `held`，候补排队不占额。`PENDING` 与 `CONFIRMED` 均计入容量（`remainingSeats = capacity - held - confirmed`）。
 - 报名、确认、拒绝、取消、过期、候补补位、邀请接受或拒绝，全部在同一事务内更新报名状态与名额，条件更新防超员，重复调用不得二次占用或释放。
 - 取消仅允许活动开始前；开始后返回 `409 STATE_CONFLICT`。
 
 ### 6.2 时段冲突
 
 - 报名时比对本人已确认活动时段，重叠返回 `409 SCHEDULE_CONFLICT`，`details` 含冲突活动与时段（REQ-20）。
-- 候补身份允许报名重叠活动，补位时由服务端复核，复核失败释放名额并顺延（UC-10）。
+- 入队允许时间重叠。补位时逐段复核资格、时间及授权，未通过则记录原因并顺延，不扣减名额。审核模式只在进入待组织者确认时预占，审核被拒或超时后释放并顺延。截止取进入待确认时刻加配置时长与首次开始时间的较早者，默认建议 24 小时。客户端以 `promotionDeadline` 为准。
+- APP-01、WL-01、INV-03 共用 `ApplicationCreateRequest`。先通过 OPP-02 展示模板声明，再由本人确认预填快照，提交 `templateVersion` 及 `disclosureConsent: true`。未明确同意返回 `422 FIELD_INVALID`，档案不全返回 `422 PROFILE_INCOMPLETE`，模板版本过期返回 `409 STATE_CONFLICT` 并要求重新确认。失败不写报名、候补或授权。
+- 服务端按所示版本保存字段范围和授权时间。补位仅沿用入队时的有效授权，必要字段超出授权范围时顺延，退出或失效清除临时快照。组织者在确认前看不到联系方式，确认后仍按权限、授权范围和保留期过滤。
 
 ### 6.3 通知与 Outbox
 
@@ -458,23 +462,20 @@
 
 ## 7. 与数据库设计的衔接
 
-本契约与 #59（`docs/design/database.md`，尚未合入）需要共同遵守的约定，以及当前待确认的差异：
+本契约与 #59 的数据库设计按以下约定衔接。
 
 | 编号 | 事项 | 当前契约处理 | 状态 |
 | --- | --- | --- | --- |
-| D-01 | 定向邀请是否在发出时预占名额 | 本契约采用方案 A：`INV-01` 发出即原子预占，无余量不发；`INV-03` 接受不再占额；`INV-04` 拒绝或过期只释放一次 | 待组内确认。理由：受邀者收到邀请即锁定名额，避免「接受时才发现没位置」。与 UC-11 A3 及 SQ-11 冲突，确认后需同步修订 SRS UC-11、顺序图 `sequence-invitation-accept.puml`、数据库设计（邀请记录持有预占名额）与本契约；若改为方案 B，`INV-01` 去掉预占、`INV-03` 增加 `409 SEAT_FULL` 与 `SEAT_FULL` 错误码 |
-| D-02 | 候补补位的确认时限与起算点 | `WL-03` 返回服务端计算的 `promotionDeadline`；审核确认模式下从进入待组织者确认起算，时限由配置项提供 | 待确认（Q-02），数值不在契约中固化 |
-| D-03 | 邮件通知开关粒度 | 仅总开关 `mailEnabled`，不按事件细分 | 待确认（Q-01） |
-| D-04 | 名额计数口径 | `remainingSeats` 同时扣除预占与已确认 | 与 SRS §9.3、#58 一致，无需确认 |
-| D-05 | 主键与时间字段类型 | 对外一律 UUID 与 RFC 3339；库内类型由 #59 决定 | 待 #59 核对 |
+| D-01 | 定向邀请 | INV-01 整批预占，INV-03 接受时转为已确认，拒绝或过期只释放一次 | 无余量在发出时拦截，接受时不再扣减 |
+| D-02 | 候补确认 | 按 §6.2 计算补位审核截止时间 | WL-03 返回实际截止时间 |
+| D-03 | 邮件通知 | 账号级总开关 `mailEnabled` | 当前版本不按事件细分 |
+| D-04 | 名额计数 | 每个活动共享一份容量 | 余量扣除待处理邀请、待审核报名与已确认报名 |
+| D-05 | 主键与时间 | UUID 与 RFC 3339 | 库内 UUID 与 timestamptz |
 
 ## 8. 未决事项
 
 | 编号 | 事项 | 影响接口 |
 | --- | --- | --- |
-| Q-02 | 候补补位的确认时限与起算点 | `WL-03` |
-| D-01 | 定向邀请是否在发出时预占名额 | `INV-01`、`INV-03`、`INV-04` |
-| Q-01 | 邮件通知是否按事件细分 | `PREF-01` |
 | Q-03 | 邮件服务商幂等与状态查询能力 | 无对外接口，影响 Outbox 内部实现 |
 | — | #59 数据库设计合入后核对唯一约束与索引对接口语义的支撑 | `APP-01`、`INV-01`、`WL-01`、`RPT-01` |
 
@@ -482,12 +483,12 @@
 
 | 检查项 | 方法 | 结果 |
 | --- | --- | --- |
-| OpenAPI 结构 | Node `yaml` 解析 `docs/design/openapi.yaml` | 通过，YAML 可解析，`openapi: 3.0.3` |
+| OpenAPI 结构 | PyYAML 解析 `docs/design/openapi.yaml` | 通过，YAML 可解析，`openapi: 3.0.3` |
 | 接口编号一致性 | 本文、`openapi.yaml` 的 `x-api-id`、`api-traceability.md` 三方比对 | 62 个操作一一对应 |
 | `operationId` 唯一性 | 脚本统计 | 无重复 |
 | 需求覆盖 | `x-requirements` 汇总 | REQ-01 ~ REQ-21 全部覆盖 |
 | 用例覆盖 | `x-use-cases` 汇总 | UC-01 ~ UC-27 全部覆盖 |
 | 通用错误响应覆盖 | 统计每个操作的 `responses` | 56 个受保护操作均有 `401`；带请求体的操作均有 `400`；33 个写操作均有 `429`；62 个操作均有 `500`；外部依赖操作有 `503` |
-| 内部引用 | 解析 511 处 `$ref` | 0 处失效 |
+| 内部引用 | 解析 515 处 `$ref` | 0 处失效 |
 
-逐项结果与覆盖矩阵见 [api-traceability.md](api-traceability.md) §6。
+逐项结果与覆盖矩阵见 [api-traceability.md](api-traceability.md) §9。

@@ -45,10 +45,10 @@
 | EXP-02 | `GET /admin/exports/{exportId}/download` | 治理 | v0.3 | REQ-12 | UC-26 |
 | INV-01 | `POST /opportunities/{opportunityId}/invitations` | 匹配报名 | v0.2 | REQ-17、REQ-08 | UC-21 |
 | INV-02 | `GET /me/invitations` | 匹配报名 | v0.2 | REQ-17 | UC-11 |
-| INV-03 | `POST /invitations/{invitationId}/accept` | 匹配报名 | v0.2 | REQ-17、REQ-08 | UC-11 |
+| INV-03 | `POST /invitations/{invitationId}/accept` | 匹配报名 | v0.2 | REQ-17、REQ-08、REQ-12、REQ-20 | UC-11 |
 | INV-04 | `POST /invitations/{invitationId}/decline` | 匹配报名 | v0.2 | REQ-17 | UC-11 |
 | LIST-01 | `GET /opportunities/{opportunityId}/applications` | 匹配报名 | v0.2 | REQ-08、REQ-12 | UC-20 |
-| LIST-02 | `POST /applications/{applicationId}/decision` | 匹配报名 | v0.2 | REQ-08、REQ-09、REQ-12 | UC-20 |
+| LIST-02 | `POST /applications/{applicationId}/decision` | 匹配报名 | v0.2 | REQ-08、REQ-09、REQ-12、REQ-20 | UC-20 |
 | LIST-03 | `GET /opportunities/{opportunityId}/candidates` | 匹配报名 | v0.2 | REQ-17 | UC-21 |
 | MATCH-01 | `GET /me/matches` | 匹配报名 | v0.2 | REQ-07 | UC-06 |
 | NTF-01 | `GET /me/notifications` | 通知 | v0.3 | REQ-13 | UC-14 |
@@ -56,7 +56,7 @@
 | NTF-03 | `POST /me/notifications/{notificationId}/read` | 通知 | v0.3 | REQ-13 | UC-14 |
 | NTF-04 | `POST /me/notifications/read-all` | 通知 | v0.3 | REQ-13 | UC-14 |
 | OPP-01 | `GET /opportunities` | 机会管理 | v0.1 | REQ-01、REQ-04 | UC-04 |
-| OPP-02 | `GET /opportunities/{opportunityId}` | 机会管理 | v0.1 | REQ-05 | UC-05 |
+| OPP-02 | `GET /opportunities/{opportunityId}` | 机会管理 | v0.1 | REQ-04、REQ-05 | UC-05 |
 | OPP-03 | `POST /opportunities` | 机会管理 | v0.1 | REQ-01、REQ-02、REQ-18 | UC-17 |
 | OPP-04 | `PATCH /opportunities/{opportunityId}` | 机会管理 | v0.2 | REQ-02、REQ-11、REQ-13、REQ-18 | UC-19 |
 | OPP-05 | `POST /opportunities/{opportunityId}/withdraw` | 机会管理 | v0.2 | REQ-11、REQ-13 | UC-19 |
@@ -80,12 +80,12 @@
 | RPT-02 | `GET /admin/reports` | 治理 | v0.3 | REQ-18 | UC-24 |
 | RPT-03 | `POST /admin/reports/{reportId}/decision` | 治理 | v0.3 | REQ-18、REQ-13 | UC-24 |
 | STAT-01 | `GET /admin/statistics/operations` | 治理 | v0.3 | REQ-19 | UC-25 |
-| SURVEY-01 | `POST /opportunities/surveys` | 机会管理 | v0.1 | REQ-15、REQ-02、REQ-18 | UC-18 |
+| SURVEY-01 | `POST /opportunities/surveys` | 机会管理 | v0.1 | REQ-01、REQ-02、REQ-15、REQ-18 | UC-18 |
 | SURVEY-02 | `GET /opportunities/{opportunityId}/survey-redirect` | 机会管理 | v0.1 | REQ-15 | UC-12 |
 | TPL-01 | `GET /opportunity-templates/{type}` | 机会管理 | v0.1 | REQ-02 | UC-17、UC-18 |
 | USR-01 | `GET /admin/accounts` | 治理 | v0.3 | REQ-21 | UC-27 |
 | USR-02 | `POST /admin/accounts/{accountId}/actions` | 治理 | v0.3 | REQ-21、REQ-06 | UC-27 |
-| WL-01 | `POST /opportunities/{opportunityId}/waitlist` | 候补 | v0.2 | REQ-09 | UC-10 |
+| WL-01 | `POST /opportunities/{opportunityId}/waitlist` | 候补 | v0.2 | REQ-09、REQ-12、REQ-20 | UC-10 |
 | WL-02 | `DELETE /opportunities/{opportunityId}/waitlist/me` | 候补 | v0.2 | REQ-09 | UC-10 |
 | WL-03 | `GET /me/waitlist` | 候补 | v0.2 | REQ-09 | UC-10 |
 
@@ -93,10 +93,10 @@
 
 | 需求 | 覆盖接口 |
 | --- | --- |
-| REQ-01 | ADM-02、OPP-01、OPP-03、OPP-07 |
+| REQ-01 | ADM-02、OPP-01、OPP-03、OPP-07、SURVEY-01 |
 | REQ-02 | OPP-03、OPP-04、OPP-07、SURVEY-01、TPL-01 |
 | REQ-03 | APP-01、PROF-01、PROF-02 |
-| REQ-04 | OPP-01 |
+| REQ-04 | OPP-01、OPP-02 |
 | REQ-05 | OPP-02 |
 | REQ-06 | AUTH-01、AUTH-02、AUTH-03、AUTH-06、AUTH-07、ROLE-01、ROLE-02、ROLE-03、ROLE-04、USR-02 |
 | REQ-07 | MATCH-01 |
@@ -104,7 +104,7 @@
 | REQ-09 | APP-04、LIST-02、WL-01、WL-02、WL-03 |
 | REQ-10 | AUTH-04、AUTH-05 |
 | REQ-11 | ATT-02、OPP-04、OPP-05、REC-01、REC-02 |
-| REQ-12 | APP-01、APP-03、ATT-01、EXP-01、EXP-02、LIST-01、LIST-02 |
+| REQ-12 | APP-01、APP-03、ATT-01、EXP-01、EXP-02、INV-03、LIST-01、LIST-02、WL-01 |
 | REQ-13 | NTF-01、NTF-02、NTF-03、NTF-04、OPP-04、OPP-05、PREF-01、PREF-02、PREF-03、QA-02、QA-03、RPT-03 |
 | REQ-14 | QA-01、QA-02、QA-03 |
 | REQ-15 | SURVEY-01、SURVEY-02 |
@@ -112,7 +112,7 @@
 | REQ-17 | INV-01、INV-02、INV-03、INV-04、LIST-03 |
 | REQ-18 | ADM-01、ADM-02、OPP-03、OPP-04、OPP-06、RPT-01、RPT-02、RPT-03、SURVEY-01 |
 | REQ-19 | STAT-01 |
-| REQ-20 | APP-01 |
+| REQ-20 | APP-01、INV-03、LIST-02、WL-01 |
 | REQ-21 | AUTH-06、AUTH-07、ROLE-03、ROLE-04、USR-01、USR-02 |
 
 ## 5. 用例覆盖
@@ -179,20 +179,20 @@
 | 参与者自助签到 | REQ-16 明确由组织者登记 | 不设参与者签到接口 |
 | 组织者导出名单 | US-21 规定导出仅归运营者 | 不设组织者导出接口，`EXP-01` 校验运营者权限 |
 | 审计查询界面 | SRS 未要求运营者查询审计 | 仅服务端写入；`USR-02`、`EXP-01` 返回 `auditId` 供对账 |
-| 通知事件类型细分开关 | Q-01 未定 | `PREF-01` 只提供总开关 |
-| 定向邀请预占时点 | 本契约采用方案 A「发出即预占」，与 UC-11 A3 存在差异 | 登记为 D-01，待组内确认；确认后同步 SRS UC-11、`sequence-invitation-accept.puml`、数据库设计与本契约 |
-| 候补确认时限 | Q-02 未定数值 | `WL-03` 返回服务端计算的 `promotionDeadline`，不固化时限 |
+| 通知事件类型细分开关 | 当前版本不细分 | PREF-01 使用账号级总开关 |
+| 定向邀请预占时点 | 发出时原子预占，接受时复核资格与时段 | 拒绝或过期只释放一次，见 D-01 |
+| 候补确认时限 | 进入待组织者确认时计时，最晚到首次开始 | WL-03 返回实际截止时间，见 D-02 |
 | 数据库实体与约束 | #59 尚未合入 | 待 `database.md` 合入后核对主外键、唯一约束与幂等键落点 |
 
 ## 9. 校验记录
 
 | 检查项 | 方法 | 结果 |
 | --- | --- | --- |
-| YAML 可解析 | Node `yaml` 解析 `docs/design/openapi.yaml` | 通过，OpenAPI 版本 `3.0.3` |
+| YAML 可解析 | PyYAML 解析 `docs/design/openapi.yaml` | 通过，OpenAPI 版本 `3.0.3` |
 | 路径与操作数 | 遍历 `paths` 的 HTTP 方法 | 62 个操作，与契约一致 |
 | `operationId` 唯一 | 计数比对 | 无重复 |
 | `x-api-id` 唯一且完整 | 计数比对 | 62 个编号无重复、无缺失 |
-| `$ref` 可解析 | 解析 511 处内部引用 | 0 处失效 |
+| `$ref` 可解析 | 解析 515 处内部引用 | 0 处失效 |
 | 路径参数声明 | 校验 `{}` 占位符与 `parameters` 声明 | 全部已声明 |
 | 401 覆盖 | 统计继承全局认证的 56 个操作 | 全部声明 `401`；`AUTH-03` 为可选认证，只返回 `204` |
 | 400 覆盖 | 统计带请求体的写操作 | 全部声明 `400 BadRequest` |
