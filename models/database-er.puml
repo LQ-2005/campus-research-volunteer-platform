@@ -1,0 +1,209 @@
+@startuml database-er
+title 研愿  /  数据库核心实体关系
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontColor #17324A
+skinparam defaultFontSize 13
+skinparam titleFontSize 21
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam packageBackgroundColor #F8FAFD
+skinparam packageBorderColor #A2B8CB
+skinparam classBackgroundColor #EAF4FC
+skinparam classBorderColor #447594
+skinparam ArrowColor #526E84
+skinparam nodesep 42
+skinparam ranksep 56
+skinparam linetype ortho
+hide circle
+hide methods
+
+package "账号与偏好" {
+  entity "C01  账号" as account #DDF4EF {
+    PK id
+    --
+    UQ email_key
+    status / mail_enabled
+  }
+  entity "C02  角色资格" as role_assignment {
+    PK,FK account_id
+    PK role
+    --
+    status
+  }
+  entity "C03  档案" as profile {
+    PK,FK account_id
+    --
+    grade / major
+  }
+  entity "C04  可用时段" as availability {
+    PK id
+    FK account_id
+    --
+    starts_at / ends_at
+  }
+  entity "C05  资格申请" as organizer_request {
+    PK id
+    FK applicant_id
+    --
+    status
+  }
+  entity "C23  外部身份" as oauth_identity {
+    PK id
+    FK account_id
+    --
+    provider / subject
+  }
+  account ||--o{ role_assignment
+  account ||--o| profile
+  profile ||--o{ availability
+  account ||--o{ organizer_request
+  account ||--o{ oauth_identity
+}
+
+package "机会管理" {
+  entity "C06  参与机会" as opportunity #DDF4EF {
+    PK id
+    FK owner_id
+    --
+    capacity / occupied
+    status
+    mode / kind
+  }
+  entity "C07  模板配置" as template {
+    PK,FK opportunity_id
+    --
+    candidate_pool
+  }
+  entity "C08  机会时段" as schedule {
+    PK id
+    FK opportunity_id
+    --
+    starts_at / ends_at
+  }
+  entity "C09  问卷入口" as survey_entry {
+    PK,FK opportunity_id
+    --
+    url / audience
+  }
+  entity "C19  问答" as question {
+    PK id
+    FK opportunity_id
+    FK author_id
+    --
+    body / answer
+  }
+  opportunity ||--|| template
+  opportunity ||--o{ schedule
+  opportunity ||--o| survey_entry
+  opportunity ||--o{ question
+}
+
+package "匹配报名与候补" {
+  entity "C10  报名" as application #DDF4EF {
+    PK id
+    FK opportunity_id
+    FK participant_id
+    --
+    status / deadline
+  }
+  entity "C11  定向邀请" as invitation {
+    PK id
+    FK opportunity_id
+    FK invitee_id
+    FK application_id ?
+    --
+    status / expires_at
+  }
+  entity "C12  候补" as waitlist_entry {
+    PK id
+    FK opportunity_id
+    FK participant_id
+    FK application_id ?
+    --
+    ticket / status
+  }
+  invitation |o--o| application
+  waitlist_entry |o--o| application
+}
+package "记录与披露" {
+  entity "C13  到场登记" as attendance {
+    PK,FK application_id
+    FK recorder_id
+    --
+    result / recorded_at
+  }
+  entity "C14  参与记录" as participation {
+    PK id
+    UQ,FK application_id
+    --
+    confirmed_at / invalidated_at
+  }
+  entity "C15  披露授权" as disclosure {
+    PK,FK application_id
+    --
+    granted_at / retain_until
+  }
+}
+package "通知与邮件" {
+  entity "C17  站内通知" as notification {
+    PK id
+    FK recipient_id
+    --
+    event_id / read_at
+  }
+  entity "C18  邮件任务" as mail_outbox {
+    PK id
+    FK notification_id
+    --
+    UQ delivery_key
+    status / next_attempt_at
+  }
+  notification ||--o{ mail_outbox
+}
+package "治理与审计" {
+  entity "C20  举报" as report {
+    PK id
+    FK opportunity_id
+    FK reporter_id
+    --
+    status
+  }
+  entity "C21  处置决定" as decision {
+    PK id
+    FK operator_id
+    FK report_id ?
+    --
+    action / reason
+  }
+  entity "C16  审计" as audit_event #FFF4DD {
+    PK id
+    FK actor_id
+    FK decision_id ?
+    --
+    action / occurred_at
+  }
+  entity "C22  统计快照" as metric_snapshot {
+    PK id
+    --
+    dimension / sample_size
+    metric / value
+  }
+  report |o--o{ decision
+  decision |o--o{ audit_event
+}
+account ||--o{ opportunity
+account ||--o{ notification
+account ||--o{ application
+opportunity ||--o{ application
+opportunity ||--o{ invitation
+opportunity ||--o{ waitlist_entry
+opportunity ||--o{ report
+application ||--o| attendance
+application ||--o| participation
+application ||--o| disclosure
+legend bottom
+  PK 主键　 FK 外键　 UQ 唯一　 ? 可空　 | 一　 ○ 可选　 鸟爪 多
+  C22 保存聚合值。图中省略部分账号关联及辅助表，完整约束见 database.md。
+endlegend
+@enduml
