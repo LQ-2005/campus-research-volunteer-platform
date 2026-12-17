@@ -76,15 +76,15 @@
 | REQ-09 | 候补队列与自动补位 | US-10、US-11 | UC-10 | 已覆盖 |
 | REQ-10 | GitHub OAuth 登录 | US-23 | UC-02 | 已覆盖 |
 | REQ-11 | 参与记录统一出口 | US-14、US-15、US-26 | UC-13、UC-19 | 已覆盖 |
-| REQ-12 | 字段级隐私授权与访问审计 | US-20、US-21 | UC-07、UC-20、UC-26 | 已覆盖 |
+| REQ-12 | 字段级隐私授权与访问审计 | US-20、US-21 | UC-07、UC-10、UC-11、UC-20、UC-26 | 已覆盖 |
 | REQ-13 | 站内通知 + 邮件通知 | US-16、US-17 | UC-14、UC-19 | 已覆盖 |
 | REQ-14 | 问答/评论区 | US-22 | UC-15 | 已覆盖 |
 | REQ-15 | 线上问卷链接入口（平台不接收也不保存答卷） | US-25 | UC-12、UC-18 | 已覆盖 |
 | REQ-16 | 组织者登记到场、完成确认 | US-12、US-13 | UC-13、UC-22 | 已覆盖 |
 | REQ-17 | 匿名候选池与定向邀请 | US-07 | UC-11、UC-21 | 已覆盖 |
-| REQ-18 | 活动审核与举报 | US-18 | UC-16、UC-17、UC-19、UC-23、UC-24 | 已覆盖 |
+| REQ-18 | 活动审核与举报 | US-18 | UC-16、UC-17、UC-18、UC-19、UC-23、UC-24 | 已覆盖 |
 | REQ-19 | 去标识化运营统计 | US-19 | UC-25 | 已覆盖 |
-| REQ-20 | 同一时段重复报名拦截 | US-08 | UC-08 | 已覆盖 |
+| REQ-20 | 同一时段重复报名拦截 | US-08 | UC-08、UC-10、UC-11 | 已覆盖 |
 | REQ-21 | 平台账号与角色治理 | US-27 | UC-27 | 已覆盖 |
 | CAND-01 | 问卷奖励机制 | 无 | 无 | 候选需求，不进入当前增量 |
 
@@ -96,20 +96,20 @@
 | UC-02 | 登录系统 | 全部角色 | REQ-06、REQ-10 | US-23、US-24 |
 | UC-03 | 维护个人偏好档案 | 参与者 | REQ-03 | US-01 |
 | UC-04 | 浏览与筛选活动 | 参与者 / 组织者 / 平台运营者 | REQ-01、REQ-04 | US-03 |
-| UC-05 | 查看活动详情 | 参与者 / 组织者 / 平台运营者 | REQ-05 | US-04 |
+| UC-05 | 查看活动详情 | 参与者 / 组织者 / 平台运营者 | REQ-04、REQ-05 | US-04 |
 | UC-06 | 查看匹配推荐 | 参与者 | REQ-07 | US-06 |
 | UC-07 | 报名参与活动 | 参与者 | REQ-03、REQ-08、REQ-12 | US-02、US-08、US-20 |
 | UC-08 | 拦截时段冲突报名 | 参与者 | REQ-20 | US-08 |
 | UC-09 | 取消报名 | 参与者 | REQ-08 | US-09 |
-| UC-10 | 加入候补队列 | 参与者 | REQ-09 | US-10、US-11 |
-| UC-11 | 接受定向邀请 | 参与者 | REQ-17 | US-07 |
+| UC-10 | 加入候补队列 | 参与者 | REQ-09、REQ-12、REQ-20 | US-10、US-11 |
+| UC-11 | 接受定向邀请 | 参与者 | REQ-12、REQ-17、REQ-20 | US-07 |
 | UC-12 | 填写外部问卷 | 参与者 | REQ-15 | US-25 |
 | UC-13 | 查看报名状态与参与记录 | 参与者 | REQ-11、REQ-16 | US-13、US-14、US-15、US-26 |
 | UC-14 | 接收站内通知 | 参与者 / 组织者 | REQ-13 | US-16、US-17 |
 | UC-15 | 在活动详情页提问并查看回答 | 参与者 / 组织者 | REQ-14 | US-22 |
 | UC-16 | 举报异常活动 | 参与者 / 组织者 | REQ-18 | US-18 |
 | UC-17 | 发布调研或志愿活动 | 组织者 | REQ-01、REQ-02、REQ-18 | US-05 |
-| UC-18 | 发布外部问卷入口 | 组织者 | REQ-15、REQ-02、REQ-18 | US-25 |
+| UC-18 | 发布外部问卷入口 | 组织者 | REQ-01、REQ-02、REQ-15、REQ-18 | US-25 |
 | UC-19 | 变更或撤销活动 | 组织者 | REQ-02、REQ-11、REQ-13、REQ-18 | US-26、US-16 |
 | UC-20 | 查看报名名单 | 组织者 | REQ-08、REQ-12 | US-07、US-20 |
 | UC-21 | 使用匿名候选池发起邀请 | 组织者 | REQ-17 | US-07 |
@@ -138,19 +138,19 @@
 | --- | --- | --- | --- |
 | C01 | 用户账号 | REQ-03、REQ-06、REQ-21 | UC-01、UC-02、UC-03、UC-17、UC-27 |
 | C02 | 角色与资格 | REQ-06、REQ-21 | UC-01、UC-02、UC-17、UC-27 |
-| C03 | 参与者档案 | REQ-03、REQ-07、REQ-12、REQ-15、REQ-17 | UC-03、UC-06、UC-07、UC-11、UC-12、UC-20、UC-21 |
+| C03 | 参与者档案 | REQ-03、REQ-07、REQ-12、REQ-15、REQ-17 | UC-03、UC-06、UC-07、UC-10、UC-11、UC-12、UC-20、UC-21 |
 | C04 | 可参与时段 | REQ-03、REQ-07、REQ-20 | UC-03、UC-06、UC-07、UC-08、UC-10 |
 | C05 | 组织者资格申请 | REQ-06、REQ-21 | UC-27 |
 | C06 | 参与机会 | REQ-01、REQ-02、REQ-04、REQ-05、REQ-08、REQ-09、REQ-11、REQ-12、REQ-15、REQ-17、REQ-18、REQ-19 | UC-04、UC-05、UC-06、UC-07、UC-08、UC-09、UC-10、UC-11、UC-12、UC-15、UC-16、UC-17、UC-18、UC-19、UC-20、UC-21、UC-22、UC-23、UC-24、UC-25、UC-26 |
-| C07 | 机会模板 | REQ-02、REQ-08、REQ-09、REQ-12、REQ-15、REQ-17、REQ-18 | UC-05、UC-07、UC-17、UC-18、UC-19、UC-20、UC-21 |
-| C08 | 机会时段 | REQ-04、REQ-05、REQ-08、REQ-12、REQ-20 | UC-04、UC-05、UC-07、UC-08、UC-09、UC-10、UC-19、UC-22、UC-26 |
+| C07 | 机会模板 | REQ-02、REQ-08、REQ-09、REQ-12、REQ-15、REQ-17、REQ-18 | UC-05、UC-07、UC-10、UC-11、UC-17、UC-18、UC-19、UC-20、UC-21 |
+| C08 | 机会时段 | REQ-04、REQ-05、REQ-08、REQ-12、REQ-20 | UC-04、UC-05、UC-07、UC-08、UC-09、UC-10、UC-11、UC-19、UC-22、UC-26 |
 | C09 | 外部问卷入口 | REQ-02、REQ-15、REQ-18 | UC-12、UC-18、UC-23 |
 | C10 | 报名记录 | REQ-03、REQ-08、REQ-09、REQ-11、REQ-12、REQ-16、REQ-20 | UC-07、UC-08、UC-09、UC-10、UC-11、UC-13、UC-19、UC-20、UC-22、UC-26 |
 | C11 | 定向邀请 | REQ-09、REQ-13、REQ-17 | UC-10、UC-11、UC-14、UC-21 |
 | C12 | 候补记录 | REQ-08、REQ-09、REQ-20 | UC-09、UC-10 |
 | C13 | 到场记录 | REQ-11、REQ-16 | UC-13、UC-22 |
 | C14 | 参与记录 | REQ-11、REQ-16、REQ-19 | UC-13、UC-22、UC-25 |
-| C15 | 隐私披露授权 | REQ-12 | UC-07、UC-20、UC-26 |
+| C15 | 隐私披露授权 | REQ-12 | UC-07、UC-10、UC-11、UC-20、UC-26 |
 | C16 | 审计记录 | REQ-12、REQ-18、REQ-21 | UC-20、UC-23、UC-24、UC-26、UC-27 |
 | C17 | 站内通知 | REQ-09、REQ-13、REQ-14、REQ-18 | UC-10、UC-11、UC-14、UC-15、UC-19、UC-23、UC-24 |
 | C18 | 邮件投递任务 | REQ-13 | UC-14 |
@@ -207,20 +207,20 @@
 | SQ-02 | `sequence-login.puml` | UC-02 登录系统 | REQ-06、REQ-10 |
 | SQ-03 | `sequence-profile-update.puml` | UC-03 维护个人偏好档案 | REQ-03 |
 | SQ-04 | `sequence-opportunity-search.puml` | UC-04 浏览与筛选活动 | REQ-01、REQ-04 |
-| SQ-05 | `sequence-opportunity-detail.puml` | UC-05 查看活动详情 | REQ-05、REQ-12 |
+| SQ-05 | `sequence-opportunity-detail.puml` | UC-05 查看活动详情 | REQ-04、REQ-05、REQ-12 |
 | SQ-06 | `sequence-match-recommendation.puml` | UC-06 查看匹配推荐 | REQ-03、REQ-07、REQ-20 |
 | SQ-07 | `sequence-registration.puml` | UC-07 报名参与活动 | REQ-03、REQ-08、REQ-12、REQ-20 |
 | SQ-08 | `sequence-schedule-conflict.puml` | UC-08 拦截时段冲突报名 | REQ-20 |
 | SQ-09 | `sequence-cancel-registration.puml` | UC-09 取消报名 | REQ-08、REQ-09 |
-| SQ-10 | `sequence-waitlist.puml` | UC-10 加入候补队列 | REQ-08、REQ-09、REQ-20 |
-| SQ-11 | `sequence-invitation-accept.puml` | UC-11 接受定向邀请 | REQ-13、REQ-17 |
+| SQ-10 | `sequence-waitlist.puml` | UC-10 加入候补队列 | REQ-08、REQ-09、REQ-12、REQ-20 |
+| SQ-11 | `sequence-invitation-accept.puml` | UC-11 接受定向邀请 | REQ-12、REQ-13、REQ-17、REQ-20 |
 | SQ-12 | `sequence-survey-redirect.puml` | UC-12 填写外部问卷 | REQ-15 |
 | SQ-13 | `sequence-participation-record.puml` | UC-13 查看报名状态与参与记录 | REQ-11、REQ-16 |
 | SQ-14 | `sequence-notification-delivery.puml` | UC-14 接收站内通知 | REQ-13 |
 | SQ-15 | `sequence-qa.puml` | UC-15 在活动详情页提问并查看回答 | REQ-14 |
 | SQ-16 | `sequence-report-submit.puml` | UC-16 举报异常活动 | REQ-18 |
 | SQ-17 | `sequence-publish-opportunity.puml` | UC-17 发布调研或志愿活动 | REQ-01、REQ-02、REQ-18 |
-| SQ-18 | `sequence-publish-survey.puml` | UC-18 发布外部问卷入口 | REQ-02、REQ-15、REQ-18 |
+| SQ-18 | `sequence-publish-survey.puml` | UC-18 发布外部问卷入口 | REQ-01、REQ-02、REQ-15、REQ-18 |
 | SQ-19 | `sequence-change-opportunity.puml` | UC-19 变更或撤销活动 | REQ-02、REQ-11、REQ-13、REQ-18 |
 | SQ-20 | `sequence-application-list.puml` | UC-20 查看报名名单 | REQ-08、REQ-12 |
 | SQ-21 | `sequence-candidate-invitation.puml` | UC-21 使用匿名候选池发起邀请 | REQ-13、REQ-17 |
@@ -237,7 +237,7 @@
 | --- | --- | --- | --- |
 | UC-MODEL | `use-case.puml` | REQ-01 ~ REQ-21 | UC-01 ~ UC-27 |
 | ACT-REG | `activity-registration-lock.puml` | REQ-08、REQ-20 | UC-07、UC-08、UC-20 |
-| ACT-WAIT | `activity-waitlist.puml` | REQ-08、REQ-09、REQ-20 | UC-09、UC-10、UC-20 |
+| ACT-WAIT | `activity-waitlist.puml` | REQ-08、REQ-09、REQ-12、REQ-20 | UC-09、UC-10、UC-20 |
 | ACT-PRIV | `activity-privacy-export.puml` | REQ-12 | UC-07、UC-20、UC-26 |
 
 ### 5.5 类图核心用例覆盖检查
@@ -253,8 +253,8 @@
 | UC-07 报名参与活动 | C03、C04、C06、C07、C08、C10、C15 |
 | UC-08 拦截时段冲突报名 | C04、C06、C08、C10 |
 | UC-09 取消报名 | C06、C08、C10、C12 |
-| UC-10 加入候补队列 | C04、C06、C08、C10、C11、C12、C17 |
-| UC-11 接受定向邀请 | C03、C06、C10、C11、C17 |
+| UC-10 加入候补队列 | C03、C04、C06、C07、C08、C10、C11、C12、C15、C17 |
+| UC-11 接受定向邀请 | C03、C06、C07、C08、C10、C11、C15、C17 |
 | UC-12 填写外部问卷 | C03、C06、C09 |
 | UC-13 查看报名状态与参与记录 | C10、C13、C14 |
 | UC-14 接收站内通知 | C11、C17、C18 |

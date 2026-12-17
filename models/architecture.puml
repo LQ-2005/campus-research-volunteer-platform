@@ -1,0 +1,55 @@
+@startuml architecture
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam defaultFontColor #17324A
+skinparam titleFontSize 20
+skinparam titleFontColor #163652
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam ArrowColor #466681
+skinparam ArrowFontSize 12
+skinparam ArrowFontColor #334F68
+skinparam nodesep 36
+skinparam ranksep 38
+skinparam roundcorner 12
+skinparam rectangleBorderColor #5485AB
+skinparam rectangleBackgroundColor #EDF5FC
+skinparam databaseBorderColor #5485AB
+skinparam databaseBackgroundColor #EDF5FC
+skinparam packageStyle folder
+skinparam packageBorderColor #94AFC3
+skinparam packageBackgroundColor #F8FAFD
+skinparam legendBackgroundColor #F6F9FC
+skinparam legendBorderColor #D4DFE8
+skinparam packageTitleAlignment left
+title 研愿  /  01    系统总体架构\n
+rectangle "<b>浏览器 · Vue 3</b>\n参与者　组织者　平台运营者" as web
+package "单台云服务器  ·  Docker Compose" {
+  rectangle "<b>Nginx</b>\nHTTPS 入口与前端静态资源" as edge
+  package "Spring Boot 3  ·  模块化单体" #EAF3FA {
+    rectangle "<b>平台 API  ·  Spring Security</b>\n会话、角色与资源权限校验" as api
+    rectangle "<b>应用服务与八个业务模块</b>\n账号与偏好 · 机会管理 · 匹配报名 · 候补\n通知 · 记录 · 治理 · 审计" as app #DDF4EF;line:Teal
+    rectangle "<b>OAuth 适配器</b>\n校验回调与交换授权码" as auth
+    rectangle "<b>持久化</b>\n事务与数据访问" as store
+    rectangle "<b>邮件后台任务</b>\n读取 Outbox 并异步投递" as mail
+  }
+  database "<b>PostgreSQL</b>  ·  内部网络\n业务数据、站内通知与 Outbox" as db
+}
+rectangle "<b>外部问卷平台</b>\n仅跳转，不回传答卷" as survey #FFF4DD;line:DarkGoldenRod
+rectangle "<b>GitHub OAuth</b>\n提供登录身份" as github #FFF4DD;line:DarkGoldenRod
+rectangle "<b>第三方邮件服务</b>\n受理邮件" as provider #FFF4DD;line:DarkGoldenRod
+web --> edge : HTTPS
+web -right-> survey : 获准后跳转
+edge --> api : 转发 API 与登录回调
+api --> app
+app --> auth
+app --> store
+app --> mail : 提交后执行
+mail -left-> store : 读写任务
+store --> db : 本地事务
+auth --> github : 最小授权
+mail --> provider : 异步发送
+legend bottom
+  登录  REQ-10 / UC-02      问卷  REQ-15 / UC-12      通知  REQ-13 / UC-14      部署  NFR-06
+endlegend
+@enduml

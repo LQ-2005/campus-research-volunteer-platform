@@ -26,8 +26,8 @@
 | SQ-07 | UC-07 报名参与活动 | [SVG](../../models/sequence-registration.svg) · [源文件](../../models/sequence-registration.puml) | 报名校验、原子占额、两种确认模式 |
 | SQ-08 | UC-08 拦截时段冲突报名 | [SVG](../../models/sequence-schedule-conflict.svg) · [源文件](../../models/sequence-schedule-conflict.puml) | 已确认时段冲突与继续报名 |
 | SQ-09 | UC-09 取消报名 | [SVG](../../models/sequence-cancel-registration.svg) · [源文件](../../models/sequence-cancel-registration.puml) | 活动开始限制、状态变更与释放名额 |
-| SQ-10 | UC-10 加入候补队列 | [SVG](../../models/sequence-waitlist.svg) · [源文件](../../models/sequence-waitlist.puml) | 排队、补位、复核与超时顺延 |
-| SQ-11 | UC-11 接受定向邀请 | [SVG](../../models/sequence-invitation-accept.svg) · [源文件](../../models/sequence-invitation-accept.puml) | 过期、拒绝、名额已满与接受报名 |
+| SQ-10 | UC-10 加入候补队列 | [SVG](../../models/sequence-waitlist.svg) · [源文件](../../models/sequence-waitlist.puml) | 入队授权、补位复核与超时顺延 |
+| SQ-11 | UC-11 接受定向邀请 | [SVG](../../models/sequence-invitation-accept.svg) · [源文件](../../models/sequence-invitation-accept.puml) | 预占转确认、授权、资格与时段复核、过期和拒绝 |
 | SQ-12 | UC-12 填写外部问卷 | [SVG](../../models/sequence-survey-redirect.svg) · [源文件](../../models/sequence-survey-redirect.puml) | 目标人群、链接校验与外部跳转 |
 | SQ-13 | UC-13 查看报名状态与参与记录 | [SVG](../../models/sequence-participation-record.svg) · [源文件](../../models/sequence-participation-record.puml) | 状态汇总、失效标注与本人记录导出 |
 | SQ-14 | UC-14 接收站内通知 | [SVG](../../models/sequence-notification-delivery.svg) · [源文件](../../models/sequence-notification-delivery.puml) | 站内通知、Outbox、邮件故障与已读 |
@@ -42,7 +42,7 @@
 | SQ-18 | UC-18 发布外部问卷入口 | [SVG](../../models/sequence-publish-survey.svg) · [源文件](../../models/sequence-publish-survey.puml) | URL 协议、目标人群、安全审核与发布 |
 | SQ-19 | UC-19 变更或撤销活动 | [SVG](../../models/sequence-change-opportunity.svg) · [源文件](../../models/sequence-change-opportunity.puml) | 影响范围、审核、通知与历史保留 |
 | SQ-20 | UC-20 查看报名名单 | [SVG](../../models/sequence-application-list.svg) · [源文件](../../models/sequence-application-list.puml) | 归属校验、字段披露、确认拒绝与审计 |
-| SQ-21 | UC-21 使用匿名候选池发起邀请 | [SVG](../../models/sequence-candidate-invitation.svg) · [源文件](../../models/sequence-candidate-invitation.puml) | 去标识候选、名额检查与定向邀请 |
+| SQ-21 | UC-21 使用匿名候选池发起邀请 | [SVG](../../models/sequence-candidate-invitation.svg) · [源文件](../../models/sequence-candidate-invitation.puml) | 去标识候选、整批预占及余量不足 |
 | SQ-22 | UC-22 登记到场并确认活动完成 | [SVG](../../models/sequence-attendance-completion.svg) · [源文件](../../models/sequence-attendance-completion.puml) | 到场/缺席、完成确认、幂等与类型限制 |
 
 ## 4. 平台运营场景

@@ -55,7 +55,7 @@ note over PublishService, DB
 end note
 
 legend bottom
-对应用例：UC-18 发布外部问卷入口。关联需求：REQ-02、REQ-15、REQ-18。
+对应用例：UC-18 发布外部问卷入口。关联需求：REQ-01、REQ-02、REQ-15、REQ-18。
 覆盖异常：链接非法、目标人群为空、链接域名风险。
 endlegend
 @enduml
