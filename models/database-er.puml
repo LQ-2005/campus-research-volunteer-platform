@@ -66,6 +66,7 @@ package "机会管理" {
     PK id
     FK owner_id
     --
+    deadline_at
     capacity / occupied
     status
     mode / kind
@@ -106,6 +107,7 @@ package "匹配报名与候补" {
     FK participant_id
     --
     status / deadline
+    template_version
   }
   entity "C11  定向邀请" as invitation {
     PK id
