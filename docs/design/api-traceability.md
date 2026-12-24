@@ -37,8 +37,8 @@
 | AUTH-01 | `POST /auth/register` | 账号与偏好 | v0.1 | REQ-06 | UC-01 |
 | AUTH-02 | `POST /auth/login` | 账号与偏好 | v0.1 | REQ-06 | UC-02 |
 | AUTH-03 | `POST /auth/logout` | 账号与偏好 | v0.1 | REQ-06 | UC-02 |
-| AUTH-04 | `GET /auth/github/authorize` | 账号与偏好 | v0.1 | REQ-10 | UC-02 |
-| AUTH-05 | `GET /auth/github/callback` | 账号与偏好 | v0.1 | REQ-10 | UC-02 |
+| AUTH-04 | `GET /auth/github/authorize` | 账号与偏好 | v0.2 | REQ-10 | UC-02 |
+| AUTH-05 | `GET /auth/github/callback` | 账号与偏好 | v0.2 | REQ-10 | UC-02 |
 | AUTH-06 | `POST /admin/auth/login` | 账号与偏好 | v0.1 | REQ-06、REQ-21 | UC-02、UC-27 |
 | AUTH-07 | `GET /me` | 账号与偏好 | v0.1 | REQ-06、REQ-21 | UC-02 |
 | EXP-01 | `POST /admin/exports` | 治理 | v0.3 | REQ-12 | UC-26 |
@@ -156,7 +156,7 @@
 | 用例覆盖 | UC-01 ~ UC-27 共 27 个，全部至少关联一个接口 |
 | 孤立接口 | 0（每个接口至少一条 REQ 与一条 UC） |
 | 用例密集度 | UC-07 与 UC-08 共用 `APP-01`；UC-13 由报名与记录两组接口共同支撑；其余用例均有专属接口 |
-| 增量分布 | v0.1 20 个、v0.2 17 个、v0.3 25 个 |
+| 增量分布 | v0.1 18 个、v0.2 19 个、v0.3 25 个 |
 
 ## 7. 非功能需求与接口约束
 

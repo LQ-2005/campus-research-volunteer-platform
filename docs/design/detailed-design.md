@@ -2,7 +2,7 @@
 
 **第 15 周评审初稿** · [#67](https://github.com/LQ-2005/campus-research-volunteer-platform/issues/67) · 负责人 付艺豪 · 评审人 罗强 · 基线 `2d29b77`
 
-本稿覆盖八模块，重点说明 v0.1 的 20 个操作。首轮演示从普通用户申请组织者资格开始，到另一位用户检索并查看新发布的活动结束。审核未通过时，直接调用发布接口也必须失败。
+本稿覆盖八模块，重点说明 v0.1 的 18 个操作。首轮演示从普通用户申请组织者资格开始，到另一位用户检索并查看新发布的活动结束。审核未通过时，直接调用发布接口也必须失败。
 
 | 阅读目标 | 位置 |
 | --- | --- |
@@ -102,7 +102,6 @@ StatisticsService 通过 MetricSnapshotRepository 保存 C22 MetricSnapshot 的�
 | --- | --- | --- |
 | 注册 AUTH-01 | `AuthService.register(RegisterRequest): Me`，201 | 规范化账号，检查必填项和密码规则。同事务创建 account 与默认 PARTICIPANT 角色，重复账号映射为 409 DUPLICATE_ACCOUNT。 |
 | 用户及运营登录 AUTH-02、AUTH-06 | `AuthService.login(LoginRequest, Entry): SessionInfo`，200 并设置 Cookie | 入口由路由指定。凭据错误 401 INVALID_CREDENTIALS，封禁 403 ACCOUNT_BANNED，入口错配 403 ADMIN_ENTRY_REQUIRED。失败不得创建会话。 |
-| GitHub 授权 AUTH-04、AUTH-05 | `OAuthService.authorize(): URI` 与 `handleCallback(state, code)`，均为 302 | 一次性 state 绑定发起会话。验证后按 provider、subject 查绑定，禁止凭同名邮箱自动合并。外部交互在事务外完成，账号和绑定成功落库后建会话。取消或 state 无效返回 401 OAUTH_FAILED，超过 10 秒返回 504 OAUTH_TIMEOUT。 |
 | 导航栏 AUTH-07、AUTH-03 | `AuthService.current(actor): Me`，200。 `logout(session?): void`，204 | 从当前账号读取有效角色及档案完成标记。退出时销毁会话，重复退出仍返回 204。 |
 | 偏好页 PROF-01、PROF-02 | `ProfileService.getProfile(actor): Profile` 和 `updateProfile(actor, ProfileUpdateRequest): Profile`，200 | 只读写本人。basic、interests、skills、availability 必填，服务端计算 profileCompleted。倒置或重叠返回 422 TIME_RANGE_INVALID，相邻可接受。 |
 
@@ -177,6 +176,8 @@ StatisticsService 通过 MetricSnapshotRepository 保存 C22 MetricSnapshot 的�
 ## 4. 关键业务机制与失败处理
 
 本章给出应用服务的事务边界与判定顺序。v0.1 启用身份、资格与拒绝审计。v0.2 启用报名、邀请、候补和披露控制，用户从本人报名及名单查看进展。v0.3 增加名单导出、站内通知和邮件任务。下列方法为内部设计签名，HTTP 操作见[接口索引](#index)。
+
+**GitHub 授权（v0.2，AUTH-04/05）。** `OAuthService.authorize(): URI` 与 `handleCallback(state, code)`，均为 302。一次性 state 绑定发起会话。验证后按 provider、subject 查绑定，禁止凭同名邮箱自动合并。外部交互在事务外完成，账号和绑定成功落库后建会话。取消或 state 无效返回 401 OAUTH_FAILED，超过 10 秒返回 504 OAUTH_TIMEOUT。
 
 ### 4.1 报名防重与并发占额 · UC-07、08、09、20
 
@@ -262,6 +263,8 @@ remainingSeats = capacity − occupied
 
 依据 [ADR-002](adr/ADR-002.md)、[外部集成规范 §4](../04-external-integrations.md)和[通知顺序图](../../models/sequence-notification-delivery.svg)，分开处理本地写入失败与外部投递失败。
 
+**邮箱验证。** PREF-02 由 M05 协调 M01 锁定账号并撤销旧凭据，同事务写入仅含安全提示的 C17、email_verification 和 C18，返回 202。仅此验证邮件可发往尚未验证的目标地址，无需启用业务邮件。工作进程复核有效性后取临时密文投递。PREF-03 校验账号、摘要、时限及未消费、未撤销条件，在同一事务消费令牌并更新通知邮箱。过期、重放或归属不符均返回 422 FIELD_INVALID。
+
 1. **业务事务。** `NotificationService.create(eventId, recipientId, payload)` 按事件和收件人去重写 notification。邮箱已验证且启用邮件时，`OutboxService.enqueue(notificationId, channel)` 同事务写 PENDING。delivery_key 由稳定事件、收件人和渠道确定，另以 notification_id 和 channel 唯一约束兜底。必要写入失败回滚业务。邮件仅含必要提示，不含未授权联系方式、精确地点或调研材料。
 2. **短事务认领。** `OutboxRepository.claimReady(now, limit)` 只取到期 PENDING，锁定后置 SENDING，记录租约截止与尝试次数，提交后才调用 `MailGateway.send(deliveryKey, message)`。多实例不能同时认领同一任务。
 3. **独立事务回写。** `MailDeliveryWorker` 按本次尝试次数与 SENDING 状态条件更新任务，记录服务商消息号或错误类别。过期工作线程不得覆盖后续核对结论。外部发送或回写失败均不撤销原业务。
@@ -304,8 +307,6 @@ remainingSeats = capacity − occupied
 | AUTH-01 | `POST /auth/register` | `AuthController.registerAccount` | REQ-06 | UC-01 |
 | AUTH-02 | `POST /auth/login` | `AuthController.loginWithPassword` | REQ-06 | UC-02 |
 | AUTH-03 | `POST /auth/logout` | `AuthController.logout` | REQ-06 | UC-02 |
-| AUTH-04 | `GET /auth/github/authorize` | `AuthController.startGitHubAuthorization` | REQ-10 | UC-02 |
-| AUTH-05 | `GET /auth/github/callback` | `AuthController.handleGitHubCallback` | REQ-10 | UC-02 |
 | AUTH-06 | `POST /admin/auth/login` | `AuthController.loginAsAdministrator` | REQ-06,REQ-21 | UC-02,UC-27 |
 | AUTH-07 | `GET /me` | `AuthController.getCurrentUser` | REQ-06,REQ-21 | UC-02 |
 | OPP-01 | `GET /opportunities` | `OpportunityController.searchOpportunities` | REQ-01,REQ-04 | UC-04 |
@@ -326,6 +327,8 @@ remainingSeats = capacity − occupied
 
 | 编号 | 方法与相对路径 | Controller 方法 | 需求 | 用例 |
 | --- | --- | --- | --- | --- |
+| AUTH-04 | `GET /auth/github/authorize` | `AuthController.startGitHubAuthorization` | REQ-10 | UC-02 |
+| AUTH-05 | `GET /auth/github/callback` | `AuthController.handleGitHubCallback` | REQ-10 | UC-02 |
 | APP-01 | `POST /opportunities/{opportunityId}/applications` | `ApplicationController.submitApplication` | REQ-03,REQ-08,REQ-12,REQ-20 | UC-07,UC-08 |
 | APP-02 | `GET /me/applications` | `ApplicationController.listMyApplications` | REQ-08 | UC-13 |
 | APP-03 | `GET /applications/{applicationId}` | `ApplicationController.getApplicationDetail` | REQ-08,REQ-12 | UC-13,UC-20 |
@@ -389,14 +392,14 @@ remainingSeats = capacity − occupied
 | B 组合检索命中两个时段，随后打开详情 | 只计一条活动，详情余量等于共享容量减占用。关键词无匹配时列表为空。 |
 | B 从历史详情访问已截止的活动，或尝试打开不符合条件的问卷 | 截止活动禁用报名。问卷详情不含地址，越权跳转 403。 |
 
-### 6.1 跨文档差异
+### 6.1 版本与权限核对
 
-| 涉及范围 | 本稿采用的口径 | 待确认内容 |
+| 涉及范围 | 一致约定 | 验收重点 |
 | --- | --- | --- |
-| UC-02、AUTH-04/05 | 接口索引保留 OpenAPI 的 v0.1 标注。 | SRS §5.2 将 REQ-10 放在 v0.2。请罗强确认首轮是否要求真实 OAuth 联调。 |
-| UC-20、LIST-01/02 | 运营者可依权限查看并留痕，只有本活动组织者能决定报名。 | 契约权限总表将查看与决定合并，建议拆分两项，与具体接口对齐。 |
+| UC-02、AUTH-04/05 | 按 SRS §5.2 的 REQ-10 和 #23，GitHub 登录从 v0.2 开放。 | v0.1 验证密码登录和未开放接口，v0.2 验证回调、失败和超时。 |
+| UC-20、LIST-01/02 | 运营者可在授权范围内查看并留痕，只有本活动组织者能决定报名。 | 以运营者身份直接决定报名返回 403，报名状态和名额不变。 |
 
-模型与契约的差异先在 [#67](https://github.com/LQ-2005/campus-research-volunteer-platform/issues/67) 协调，不在本稿中改写上游契约。候补默认审核时长与邮件服务商能力分别沿用 SRS Q-02、Q-03 的待确认状态。
+候补默认审核时长与邮件服务商能力分别沿用 SRS Q-02、Q-03 的待确认状态。
 
 <a id="uml"></a>
 
@@ -432,4 +435,4 @@ remainingSeats = capacity − occupied
 java -jar plantuml.jar -charset UTF-8 -failfast2 -tsvg models/design-class.puml models/component.puml
 ```
 
-核对范围包括两图中的 M01～M08、类图中的 100 个类与接口及 C01～C23 覆盖、第 5 章的 62 个接口和本地链接。第 4 章和第 6 章中的场景用于评审与测试设计，尚未在运行环境执行。跨文档差异见 §6.1。
+核对范围包括两图中的 M01～M08、类图中的 100 个类与接口及 C01～C23 覆盖、第 5 章的 62 个接口和本地链接。第 4 章和第 6 章中的场景用于评审与测试设计，尚未在运行环境执行。版本与权限核对见 §6.1。
