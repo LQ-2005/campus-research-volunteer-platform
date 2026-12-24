@@ -6,7 +6,7 @@
 
 ## 阅读约定
 
-每行表示一列。类型为 PostgreSQL 类型，时间一律采用 `timestamptz`。字符串长度以字符计数。表内 `P` 表示主键列，`→表.列` 表示外键，`?` 表示允许 NULL，`=值` 表示数据库默认值。没有 `?` 的字段为 NOT NULL，没有默认值的字段须由写入方提供。主键 UUID 由服务生成，不在数据库设置隐含默认值。外键默认 `ON DELETE RESTRICT`，除候补临时字段清理外不自动级联删除。敏感字段存放密文，密钥和密文格式由服务端密钥管理实现决定。
+每行表示一列。类型为 PostgreSQL 类型，时间一律采用 `timestamptz`。字符串长度以字符计数。键与引用列标出 PK 和 FK，复合约束见各表说明。可空列为“否”时禁止 NULL，默认值为“—”且不可空的字段须由写入方提供。主键 UUID 由服务生成，不在数据库设置隐含默认值。外键默认 `ON DELETE RESTRICT`，除候补临时字段清理外不自动级联删除。敏感字段存放密文，密钥和密文格式由服务端密钥管理实现决定。
 
 `now()` 指事务时间，事务锁等待后的截止时间判断使用 PostgreSQL `clock_timestamp()`，在获得必要锁后获取，避免事务开始时间过时。枚举用 varchar 和 CHECK 实现，列表、字段集合拆为子表。按当前基线，机会共享容量、报名覆盖全部时段。API 里 title 最长 120、reason 最长 500、UUID 和 RFC 3339 时间等约束须同步保持一致。未列业务状态的集合需在迁移前经业务与测试共同确定。
 
@@ -19,12 +19,13 @@
 | `id` | `uuid` | 否 | — | PK |
 | `email_key` | `varchar(254)` | 是 | — | — |
 | `password_hash` | `varchar(255)` | 是 | — | — |
+| `notification_email_enc` | `bytea` | 是 | — | — |
 | `email_verified_at` | `timestamptz` | 是 | — | — |
 | `mail_enabled` | `boolean` | 否 | `false` | — |
 | `status` | `varchar(16)` | 否 | `ACTIVE` | — |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
-email_key 非空唯一；status ACTIVE/BANNED；邮箱登录需密码摘要，邮件验证需邮箱；邮箱标准化由服务处理。
+email_key 非空唯一；status ACTIVE/BANNED；邮箱登录需密码摘要，邮件验证需邮箱；邮箱标准化由服务处理。 notification_email_enc 保存验证通过的通知地址，与登录标识分开。通知地址变更时须重新验证，验证成功前不向新地址投递业务邮件。
 
 ### C02　`role_assignment`
 
@@ -71,7 +72,7 @@ CHECK starts_at < ends_at；索引(account_id,starts_at)；同人重叠由服务
 | `id` | `uuid` | 否 | — | PK |
 | `applicant_id` | `uuid` | 否 | — | FK → `account.id` |
 | `description` | `text` | 否 | — | — |
-| `status` | `varchar(16)` | 否 | `PENDING` | PK |
+| `status` | `varchar(16)` | 否 | `PENDING` | — |
 | `submitted_at` | `timestamptz` | 否 | `now()` | — |
 | `reviewed_at` | `timestamptz` | 是 | — | — |
 
@@ -165,7 +166,7 @@ CHECK starts_at<ends_at；UNIQUE(opportunity_id,starts_at,ends_at)；索引(oppo
 | `body` | `text` | 否 | — | — |
 | `answer` | `text` | 是 | — | — |
 | `answered_by` | `uuid` | 是 | — | FK → `account.id` |
-| `status` | `varchar(16)` | 否 | `PUBLISHED` | PK |
+| `status` | `varchar(16)` | 否 | `PUBLISHED` | — |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 | `answered_at` | `timestamptz` | 是 | — | — |
 
@@ -207,7 +208,7 @@ PENDING/CONFIRMED 部分唯一(opportunity_id,participant_id)；版本>0；状�
 | `opportunity_id` | `uuid` | 否 | — | FK → `opportunity.id` |
 | `invitee_id` | `uuid` | 否 | — | FK → `account.id` |
 | `application_id` | `uuid` | 是 | — | FK → `application.id` |
-| `status` | `varchar(16)` | 否 | `PENDING` | PK |
+| `status` | `varchar(16)` | 否 | `PENDING` | — |
 | `sent_at` | `timestamptz` | 否 | `now()` | — |
 | `expires_at` | `timestamptz` | 否 | — | — |
 | `candidate_summary` | `jsonb` | 是 | — | — |
@@ -281,7 +282,7 @@ PK(waitlist_id,field_code)；敏感快照加密，禁止向组织者披露，级
 | `invitation_id` | `uuid` | 是 | — | FK → `invitation.id` |
 | `change_id` | `uuid` | 是 | — | — |
 | `seat_no` | `integer` | 是 | — | — |
-| `status` | `varchar(16)` | 否 | `PENDING` | PK |
+| `status` | `varchar(16)` | 否 | `PENDING` | — |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 | `result` | `varchar(500)` | 是 | — | — |
 
@@ -364,6 +365,27 @@ row_count IS NULL OR row_count>=0；索引(opportunity_id,occurred_at,id)、(act
 
 UNIQUE(event_id,recipient_id)；索引(recipient_id,created_at,id)；内容不得包含未授权敏感字段。
 
+### 辅助　`email_verification`
+
+| 字段 | 类型 | 可空 | 默认值 | 键与引用 |
+| --- | --- | --- | --- | --- |
+| `id` | `uuid` | 否 | — | PK |
+| `account_id` | `uuid` | 否 | — | FK → `account.id` |
+| `notification_id` | `uuid` | 否 | — | FK → `notification.id` |
+| `address_enc` | `bytea` | 是 | — | — |
+| `token_digest` | `bytea` | 否 | — | — |
+| `delivery_payload_enc` | `bytea` | 是 | — | — |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+| `expires_at` | `timestamptz` | 否 | — | — |
+| `consumed_at` | `timestamptz` | 是 | — | — |
+| `revoked_at` | `timestamptz` | 是 | — | — |
+
+notification_id 和 token_digest 分别唯一。expires_at > created_at，消费与撤销互斥。对未消费且未撤销的 account_id 建部分唯一索引，对 expires_at 建清理索引。
+
+- PREF-02 锁定账号并撤销旧请求（含已逾期记录）。同一事务写入 C17 安全提示、绑定本人及标准化目标地址的验证记录和 C18。C17 收件人必须为该账号，内容仅提示发起验证。验证邮件独立于业务邮件开关，发送前复核有效期和撤销状态。
+- 只用摘要核对凭据。异步投递所需的临时密文仅供工作进程解密，受理确认后清空。PREF-03 按相同顺序锁定账号和验证记录，在锁内按实时时钟检查归属、摘要、未消费、未撤销且未到期。成功时一次性标记消费、将目标地址加密写入 C01 并设置验证时间，不改变登录标识。失败返回 `422 FIELD_INVALID`，不改账号。
+- 消费、撤销或过期时清空临时地址和投递载荷，未投递任务终止并记录无敏感值的原因。后台按保留策略清理失效记录。令牌、验证链接与完整地址不得进入站内提示、审计、日志或幂等键。
+
 ### C18　`mail_outbox`
 
 | 字段 | 类型 | 可空 | 默认值 | 键与引用 |
@@ -372,7 +394,7 @@ UNIQUE(event_id,recipient_id)；索引(recipient_id,created_at,id)；内容不�
 | `notification_id` | `uuid` | 否 | — | FK → `notification.id` |
 | `channel` | `varchar(16)` | 否 | `EMAIL` | — |
 | `delivery_key` | `varchar(128)` | 否 | — | — |
-| `status` | `varchar(24)` | 否 | `PENDING` | PK |
+| `status` | `varchar(24)` | 否 | `PENDING` | — |
 | `attempt_count` | `integer` | 否 | `0` | — |
 | `next_attempt_at` | `timestamptz` | 是 | — | — |
 | `lease_until` | `timestamptz` | 是 | — | — |
@@ -389,7 +411,7 @@ UNIQUE(delivery_key)、UNIQUE(notification_id,channel)；attempt_count≥0；PEN
 | `opportunity_id` | `uuid` | 否 | — | FK → `opportunity.id` |
 | `reporter_id` | `uuid` | 否 | — | FK → `account.id` |
 | `reason` | `varchar(500)` | 否 | — | — |
-| `status` | `varchar(16)` | 否 | `PENDING` | PK |
+| `status` | `varchar(16)` | 否 | `PENDING` | — |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 | `merged_into` | `uuid` | 是 | — | FK → `report.id` |
 
@@ -470,7 +492,7 @@ PK(operator_id,opportunity_id,field_code)；valid_from<valid_until。
 | `id` | `uuid` | 否 | — | PK |
 | `operator_id` | `uuid` | 否 | — | FK → `account.id` |
 | `opportunity_id` | `uuid` | 否 | — | FK → `opportunity.id` |
-| `status` | `varchar(16)` | 否 | `PENDING` | PK |
+| `status` | `varchar(16)` | 否 | `PENDING` | — |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 | `expires_at` | `timestamptz` | 否 | — | — |
 | `storage_key` | `varchar(255)` | 是 | — | — |
@@ -505,7 +527,7 @@ PK(audit_id,field_code)，表示实际字段范围。
 ## 迁移与恢复
 
 1. 由迁移负责人依据已评审字典新建有序的 Flyway 版本。先建 account、角色、档案、身份，再建 opportunity、template、schedule、入口与问答。之后建立 application、快照、invitation、waitlist、候补临时数据和补位事件。
-2. 建立披露授权、通知、到场、参与、举报、decision，再建立 audit、导出、统计及幂等表。外键循环或后置依赖通过后续迁移增加。创建前检查历史数据，先清理重复和孤立记录，再建立唯一、检查和外键约束。不要修改已在共享环境成功执行的版本文件。
+2. 建立披露授权、通知、邮箱验证、邮件 Outbox、到场、参与、举报、decision，再建立 audit、导出、统计及幂等表。外键循环或后置依赖通过后续迁移增加。创建前检查历史数据，先清理重复和孤立记录，再建立唯一、检查和外键约束。不要修改已在共享环境成功执行的版本文件。
 3. 空库和上一版本副本分别执行 migrate 与 validate，检查版本顺序、checksum、约束、部分索引、数据转换及可重复启动。检查数据库角色最小权限。以隔离数据测试 50 人抢 10 席、同人重复报名、邀请接受与超时、候补顺延和隐私到期。
 4. 执行前备份并验证可恢复性，记录发布版本及备份时间。失败时停止应用写入并查看 schema history、迁移日志和实际结构。PostgreSQL 可事务化的语句失败后应确认回滚情况，非事务语句须先人工核实和修复遗留对象，再按 Flyway 文档确认何时执行 repair。已提交的数据或结构问题以新版本前滚修复，必要时按演练过的恢复点恢复备份。不得直接删除历史记录掩盖失败。
 5. 维护各环境迁移版本、备份及恢复演练记录。部署启动只在迁移成功后开放就绪检查。密钥、真实账号、联系方式和生产连接串不写入迁移文件或仓库。
