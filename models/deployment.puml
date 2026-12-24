@@ -1,0 +1,62 @@
+@startuml deployment
+title 研愿  /  部署环境与网络边界
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 13
+skinparam defaultFontColor #17324A
+skinparam titleFontSize 20
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam ArrowColor #526E84
+skinparam rectangleBorderColor #5485AB
+skinparam rectangleBackgroundColor #EDF5FC
+skinparam databaseBorderColor #5485AB
+skinparam databaseBackgroundColor #EDF5FC
+skinparam nodesep 40
+skinparam ranksep 45
+left to right direction
+
+actor "用户" as user
+node "客户端设备" as client {
+  artifact "浏览器" as browser
+}
+cloud "互联网 / 第三方" as internet #FFF6E4 {
+  node "GitHub OAuth" as github
+  node "外部问卷平台" as survey
+  node "邮件服务" as email
+}
+node "云服务器" as server #F8FAFD {
+  node "Docker Compose  ·  单机" as compose {
+    node "入口网络" as edge_net #EAF3FA {
+      node "Nginx  ·  edge" as nginx {
+        artifact "Vue 构建静态资源" as vue
+        artifact "TLS 证书挂载" as cert
+      }
+      node "Spring Boot  ·  app" as app {
+        component "API 与会话" as api
+        component "事务 / Outbox 任务" as worker
+        component "Flyway 启动迁移" as flyway
+      }
+    }
+    node "数据网络  ·  内部" as data_net #E1F3EE {
+      database "PostgreSQL  ·  db\nTCP 5432 仅内部" as db
+      storage "持久化卷\n数据库数据" as volume
+    }
+  }
+}
+user --> browser
+browser --> nginx : HTTPS :443\nGET 页面 / API / OAuth 回调
+nginx --> api : HTTP app:8080\n反向代理
+flyway --> db : JDBC / 迁移
+api --> db : JDBC / 业务事务
+worker --> db : Outbox 领取与状态
+db --> volume : 挂载
+browser --> github : 授权跳转
+github --> browser : 授权响应
+app --> github : HTTPS / 换取身份
+browser --> survey : HTTPS / 校验后跳转
+worker --> email : HTTPS 或 TLS / 异步投递
+legend bottom
+  仅 Nginx 发布公网端口。app 同时连接入口网络和数据网络。
+  db 不发布宿主机端口。问卷答卷保留在外部平台。
+endlegend
+@enduml
