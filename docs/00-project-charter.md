@@ -222,12 +222,12 @@ CONFIRMED -> NO_SHOW
 
 | 成员 | 课程设计角色 | 主要职责 | GitHub |
 | --- | --- | --- | --- |
-| 罗强 | 项目经理；AI 使用负责人（兼任） | 计划、进度跟踪、变更与风险；AI 使用登记、人工确认关口 | [LQ-2005](https://github.com/LQ-2005) |
-| 冯昊天 | 需求分析师；测试/质量工程师（兼任） | 调研、需求规约、用例与场景建模；测试计划、评审组织、验收和缺陷跟踪 | [muMukefu](https://github.com/muMukefu) |
-| 付艺豪 | 架构/设计工程师兼开发工程师 A | 架构、数据库、接口；参与机会、匹配和偏好模块 | [Fu-YH05](https://github.com/Fu-YH05) |
-| 张纪昆 | 开发工程师 B | 预约、候补、到场登记、权限和通知模块；配置管理与代码评审 | [zjk23310](https://github.com/zjk23310) |
+| 罗强 | 项目经理兼 AI 使用负责人 | 计划、风险和变更管理，组织评审、协调发布、归档 AI 使用和答辩材料。[#74](https://github.com/LQ-2005/campus-research-volunteer-platform/issues/74) | [LQ-2005](https://github.com/LQ-2005) |
+| 冯昊天 | 需求分析师兼测试与质量工程师 | 调研、需求基线与追溯，独立维护系统测试、缺陷复测和质量报告。[#73](https://github.com/LQ-2005/campus-research-volunteer-platform/issues/73) | [muMukefu](https://github.com/muMukefu) |
+| 付艺豪 | 架构与设计工程师兼开发工程师 A | 统筹系统架构和接口设计，独立负责全部前端页面、交互、接口接入与前端单元测试。[#71](https://github.com/LQ-2005/campus-research-volunteer-platform/issues/71) | [Fu-YH05](https://github.com/Fu-YH05) |
+| 张纪昆 | 开发工程师 B 兼配置管理员 | 独立负责全部后端业务、数据库、后端单元测试、持续集成与部署。[#72](https://github.com/LQ-2005/campus-research-volunteer-platform/issues/72) | [zjk23310](https://github.com/zjk23310) |
 
-冯昊天编写的需求基线和测试结论必须由其他成员评审。
+冯昊天编写的需求基线和测试结论必须由其他成员评审。开发阶段按前后端划分实现责任，跨版本任务与验收节点见[团队协作机制](02-team-and-collaboration.md#4-开发与交付分工)。
 
 ## 13. 过程模型
 
