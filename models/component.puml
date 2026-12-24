@@ -1,0 +1,86 @@
+@startuml component
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam defaultFontColor #17324A
+skinparam titleFontColor #163652
+skinparam titleFontSize 23
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam ArrowColor #496A84
+skinparam ArrowFontSize 12
+skinparam ArrowFontColor #334F68
+skinparam packageStyle rectangle
+skinparam packageFontStyle bold
+skinparam packageFontSize 16
+skinparam packageBorderColor #9EB6C9
+skinparam packageBackgroundColor #F6F9FC
+skinparam legendBackgroundColor #F6F9FC
+skinparam legendBorderColor #CBD9E4
+skinparam componentStyle uml2
+skinparam packageTitleAlignment left
+skinparam componentBorderColor #557D9D
+skinparam componentBackgroundColor #E6F0FA
+skinparam componentFontSize 14
+skinparam rectangleBorderColor #8DA7BC
+skinparam rectangleBackgroundColor white
+skinparam databaseBackgroundColor #F0F4F8
+skinparam databaseBorderColor #6989A4
+skinparam nodesep 48
+skinparam ranksep 62
+title 研愿   /   详细设计     02     业务构件与公开接口\n
+
+component "<b>Vue 3 客户端</b>\n参与者 · 组织者 · 运营者" as UI #FFFFFF
+package "Spring Boot 3   /   模块化单体" {
+  component "<b>HTTP 入口</b>\nSpring Security · 各模块 Controller" as Web #E6EDF5
+  component "<b>应用服务层</b>\n按用例编排 · 确定本地事务边界" as UseCase #DDF4EF
+  component "<b>M07   治理</b>\nGovernanceAccess\n资格审核 · 处置 · 名单导出" as Gov
+  component "<b>M01   账号与偏好</b>\nAccountAccess\nQualificationAccess" as Account
+  component "<b>M02   机会管理</b>\nOpportunityAccess · CapacityAccess\nOpportunityGovernanceAccess" as Opp
+  component "<b>M03   匹配报名</b>\nRegistrationAccess · SeatAllocationAccess\n报名 · 邀请 · 名额变更" as Reg #DDF4EF
+  component "<b>M04   候补</b>\nWaitlistAccess · PromotionWorker\n队首复核与顺延" as Queue
+  component "<b>M06   记录</b>\nParticipationAccess\n到场与完成确认" as Record
+  component "<b>M08   审计</b>\nDisclosureAccess · AuditAccess\nExportAuthorizationAccess" as Audit #FFF3D9
+  package "M05   通知与异步投递" as MailGroup {
+    component "<b>站内通知与邮件入队</b>\nNotificationAccess · OutboxService" as Notify #FFF3D9
+    component "<b>MailDeliveryWorker</b>\n认领 · 回写 · 核对" as Worker #FFF3D9
+    interface MailGateway as Mail
+    Notify -[hidden]right- Worker
+    Worker --> Mail
+  }
+  component "<b>各模块 Repository</b>\n仅写本模块数据 · 共享本地事务" as Repo #E6EDF5
+}
+database "PostgreSQL\n业务表 · promotion_event · mail_outbox" as DB
+cloud "GitHub OAuth" as Git
+cloud "第三方邮件服务" as Provider
+
+UI --> Web : HTTPS   /api/v1
+Web --> UseCase : Actor + 请求 DTO
+UseCase --> Gov : 资格与治理
+UseCase --> Queue : 候补优先权
+UseCase --> Record : 参与记录
+UseCase --> Reg : 报名与邀请
+UseCase --> Opp : 发布与检索
+Queue --> Reg : 补位占额
+Record --> Reg : 核实名单 · 完成
+Gov --> Account : 执行资格变更
+Gov --> Audit : 导出授权与审计
+Queue --> Audit : 临时授权与转换
+Notify --> Account : 通知偏好
+Reg --> Audit : 披露授权
+Reg --> Opp : 活动快照 · 条件占额
+Opp --> Account : 发布资格
+Reg --> Notify : 同事务写通知
+Account --> Git : 授权回调
+Audit --> Repo
+Account --> Repo
+Notify --> Repo : 写入任务
+Worker --> Repo : 提交后认领
+Repo --> DB : SQL
+Mail --> Provider : 事务外投递
+
+legend bottom
+  蓝色为业务构件，绿色标出用例编排与统一占额，黄色为审计和通知。箭头从调用方指向提供方。
+  仅画主要调用。各模块均通过自己的 Repository 访问同一数据库。释放事件提交后，M04 再处理队首。
+  v0.1 资格审核与发布    ·    v0.2 报名、邀请和候补    ·    v0.3 记录、导出和邮件投递
+endlegend
+@enduml

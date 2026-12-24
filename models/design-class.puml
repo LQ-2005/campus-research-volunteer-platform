@@ -1,0 +1,573 @@
+@startuml design-class
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam defaultFontColor #17324A
+skinparam titleFontColor #163652
+skinparam titleFontSize 23
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam ArrowColor #496A84
+skinparam ArrowFontSize 12
+skinparam ArrowFontColor #334F68
+skinparam packageStyle rectangle
+skinparam packageFontStyle bold
+skinparam packageFontSize 16
+skinparam packageBorderColor #9EB6C9
+skinparam packageBackgroundColor #F6F9FC
+skinparam legendBackgroundColor #F6F9FC
+skinparam legendBorderColor #CBD9E4
+skinparam nodesep 34
+skinparam ranksep 34
+skinparam classAttributeIconSize 0
+skinparam classBorderColor #678AA4
+skinparam classBackgroundColor white
+skinparam classFontStyle bold
+skinparam classFontSize 14
+skinparam classAttributeFontSize 13
+hide circle
+hide empty members
+left to right direction
+title 研愿   /   详细设计     01     核心设计类图\n
+caption C01～C23 沿用 CRC 编号。方法选取关键参数，跨模块调用只经各模块对外接口。
+
+package "M01   账号与偏好" as M01 {
+  class OrganizerApplicationController <<Controller>> #E3EFFC {
+    +submitOrganizerApplication(request): OrganizerApplication
+  }
+  class AuthService <<Service>> #DDF4EF {
+    +register(request): Me
+    +login(request, entry): SessionInfo
+    +current(actor): Me
+  }
+  class OAuthService <<Service>> #DDF4EF {
+    +authorize(): URI
+    +handleCallback(state, code): URI
+  }
+  class ProfileService <<Service>> #DDF4EF {
+    +getProfile(actor): Profile
+    +updateProfile(actor, request): Profile
+  }
+  class OrganizerQualificationService <<Service>> #DDF4EF {
+    +apply(actor, request): OrganizerApplication
+    +listApplications(status, page, size): PageOfOrganizerApplications
+    +applyDecision(id: UUID, decision): OrganizerApplication
+  }
+  class AccountService <<Service>> #DDF4EF {
+    +hasActiveOrganizerRole(id: UUID): boolean
+    +getProfileSnapshot(id: UUID): ProfileSnapshot
+    +updateNotificationPreferences(actor, enabled: boolean)
+    +confirmVerifiedEmail(actor, proof)
+  }
+  interface AccountAccess <<Access>> #EDE7F6 {
+    +hasActiveOrganizerRole(id: UUID): boolean
+    +getProfileSnapshot(id: UUID): ProfileSnapshot
+    +updateNotificationPreferences(actor, enabled: boolean)
+    +confirmVerifiedEmail(actor, proof)
+  }
+  interface QualificationAccess <<Access>> #EDE7F6 {
+    +listApplications(status, page, size): PageOfOrganizerApplications
+    +applyDecision(id: UUID, decision): OrganizerApplication
+  }
+  interface AccountRepository <<Repository>> #FFF3D9 {
+    +findById(id: UUID): Account?
+    +save(entity: Account)
+  }
+  interface ProfileRepository <<Repository>> #FFF3D9 {
+    +save(profile: Profile)
+  }
+  interface OAuthIdentityRepository <<Repository>> #FFF3D9 {
+    +find(provider, subject): OAuthIdentity?
+  }
+  interface OrganizerRequestRepository <<Repository>> #FFF3D9 {
+    +findPending(actorId: UUID): OrganizerRequest?
+    +findPage(status, page, size)
+    +save(request: OrganizerRequest)
+  }
+  class "C05  资格申请\nOrganizerRequest" as OrganizerRequest {
+    -applicantId: UUID
+    -status: RequestStatus
+    +decide(decision): void
+  }
+  class "C01  用户账号\nAccount" as Account {
+    -id: UUID
+    -status: AccountStatus
+    +hasRole(role: Role): boolean
+  }
+  class "C02  角色资格\nRoleAssignment" as RoleAssignment {
+    -role: Role
+    -grantedAt: OffsetDateTime
+  }
+  class "C23  外部身份\nOAuthIdentity" as OAuthIdentity {
+    -provider: String
+    -subject: String
+  }
+  class "C03  参与者档案\nProfile" as Profile {
+    -accountId: UUID
+    +isComplete(): boolean
+  }
+  class "C04  可参与时段\nAvailability" as Availability {
+    -startAt: OffsetDateTime
+    -endAt: OffsetDateTime
+    -available: boolean
+  }
+  OrganizerApplicationController ..> OrganizerQualificationService
+  OrganizerQualificationService ..> OrganizerRequestRepository
+  AccountService ..|> AccountAccess
+  AccountService ..> AccountRepository
+  AccountService ..> ProfileRepository
+  OrganizerQualificationService ..> AccountRepository
+  OrganizerQualificationService ..|> QualificationAccess
+  AuthService ..> AccountRepository
+  OAuthService ..> OAuthIdentityRepository
+  ProfileService ..> ProfileRepository
+  OrganizerRequestRepository ..> OrganizerRequest
+  AccountRepository ..> Account
+  ProfileRepository ..> Profile
+  OAuthIdentityRepository ..> OAuthIdentity
+  OrganizerRequest "0..*" -right- "1" Account
+  Account "1" *-up- "0..*" RoleAssignment
+  Account "1" *-- "0..*" OAuthIdentity
+  Account "1" *-right- "0..1" Profile
+  Profile "1" *-- "0..*" Availability
+}
+
+package "M02   机会管理" as M02 {
+  class OpportunityController <<Controller>> #E3EFFC {
+    +publishOpportunity(request): OpportunityDetail
+    +searchOpportunities(filter): PageOfOpportunitySummaries
+    +getOpportunityDetail(id: UUID): OpportunityDetail
+  }
+  class OpportunityService <<Service>> #DDF4EF {
+    +publish(actor, request): OpportunityDetail
+    +withdraw(actor, id: UUID)
+  }
+  class OpportunityQueryService <<Service>> #DDF4EF {
+    +search(actor, filter): PageOfOpportunitySummaries
+    +getDetail(actor, id: UUID): OpportunityDetail
+  }
+  class TemplateService <<Service>> #DDF4EF {
+    +getTemplate(type): Template
+    +validate(request)
+  }
+  class SurveyService <<Service>> #DDF4EF {
+    +publish(actor, request): OpportunityDetail
+    +resolveRedirect(actor, id: UUID): SurveyRedirect
+  }
+  class QuestionService <<Service>> #DDF4EF {
+    +listQuestions(id: UUID)
+    +askQuestion(actor, id: UUID, request)
+    +answerQuestion(actor, questionId: UUID, request)
+  }
+  interface OpportunityAccess <<Access>> #EDE7F6 {
+    +getSnapshot(id: UUID): OpportunitySnapshot
+  }
+  interface CapacityAccess <<Access>> #EDE7F6 {
+    +occupy(id: UUID, n: int): boolean
+    +release(id: UUID, n: int): boolean
+  }
+  interface OpportunityGovernanceAccess <<Access>> #EDE7F6 {
+    +applyDecision(id: UUID, decision)
+  }
+  interface OpportunityRepository <<Repository>> #FFF3D9 {
+    +findById(id: UUID): Opportunity?
+    +search(filter): PageOfOpportunitySummaries
+    +save(entity: Opportunity)
+  }
+  interface ScheduleRepository <<Repository>> #FFF3D9 {
+    +saveAll(schedules)
+  }
+  interface TemplateRepository <<Repository>> #FFF3D9 {
+    +save(template: OpportunityTemplate)
+  }
+  interface SurveyRepository <<Repository>> #FFF3D9 {
+    +save(entry: SurveyEntry)
+  }
+  interface QuestionRepository <<Repository>> #FFF3D9 {
+    +save(question: Question)
+  }
+  class "C06  参与机会\nOpportunity" as Opportunity {
+    -ownerId: UUID
+    -status: OpportunityStatus
+    -capacity: Integer?
+    -occupied: int
+    +remainingSeats(): Integer?
+  }
+  class "C07  机会模板\nOpportunityTemplate" as OpportunityTemplate {
+    -version: int
+    -candidatePool: boolean
+  }
+  class "C08  机会时段\nSchedule" as Schedule {
+    -startAt: OffsetDateTime
+    -endAt: OffsetDateTime
+  }
+  class "C09  问卷入口\nSurveyEntry" as SurveyEntry {
+    -surveyUrl: URI
+    -audience: Audience
+  }
+  class "C19  活动问答\nQuestion" as Question {
+    -authorId: UUID
+    -answeredBy: UUID?
+  }
+  OpportunityController ..> OpportunityService
+  OpportunityController ..> OpportunityQueryService
+  OpportunityService ..> OpportunityRepository
+  OpportunityQueryService ..> OpportunityRepository
+  OpportunityService ..> TemplateService
+  OpportunityService ..> ScheduleRepository
+  OpportunityService ..> TemplateRepository
+  SurveyService ..> SurveyRepository
+  QuestionService ..> QuestionRepository
+  OpportunityQueryService ..|> OpportunityAccess
+  OpportunityService ..|> CapacityAccess
+  OpportunityService ..|> OpportunityGovernanceAccess
+  OpportunityRepository ..> Opportunity
+  ScheduleRepository ..> Schedule
+  TemplateRepository ..> OpportunityTemplate
+  SurveyRepository ..> SurveyEntry
+  QuestionRepository ..> Question
+  Opportunity "1" *-left- "0..1" OpportunityTemplate
+  Opportunity "1" *-right- "0..*" Schedule
+  Opportunity "1" *-- "0..1" SurveyEntry
+  Opportunity "1" *-- "0..*" Question
+}
+
+package "M03   匹配报名" as M03 {
+  class ApplicationService <<Service>> #DDF4EF {
+    +submit(actor, id, request, key)
+    +cancel(actor, id, key)
+    +decide(actor, id, decision, key)
+  }
+  class InvitationService <<Service>> #DDF4EF {
+    +invite(actor, id, candidates, expiresAt, key)
+    +accept(actor, id, request, key)
+    +expire(id, now)
+  }
+  class SeatAllocationService <<Service>> #DDF4EF {
+    +reserve(id: UUID, n: int): boolean
+    +confirm(id: UUID)
+    +release(sourceId: UUID)
+    +handlePromotion(command): PromotionResult
+    +complete(command): void
+  }
+  class EligibilityPolicy <<Policy>> #E3EFFC {
+    +checkEligibility(profile, opportunity): boolean
+  }
+  class ScheduleConflictPolicy <<Policy>> #E3EFFC {
+    +hasConflict(requested, confirmed): boolean
+  }
+  class MatchService <<Service>> #DDF4EF {
+    +recommend(actor)
+    +listCandidates(actor, id: UUID)
+  }
+  interface RegistrationAccess <<Access>> #EDE7F6 {
+    +listConfirmed(id: UUID): ApplicationRefs
+  }
+  interface SeatAllocationAccess <<Access>> #EDE7F6 {
+    +handlePromotion(command): PromotionResult
+    +complete(command): void
+  }
+  class "C10  报名记录\nApplication" as Application {
+    -participantId: UUID
+    -status: ApplicationStatus
+    -deadline: OffsetDateTime?
+  }
+  class "C11  定向邀请\nInvitation" as Invitation {
+    -inviteeId: UUID
+    -expiresAt: OffsetDateTime
+    -status: InvitationStatus
+  }
+  interface ApplicationRepository <<Repository>> #FFF3D9 {
+    +save(entity: Application)
+  }
+  interface InvitationRepository <<Repository>> #FFF3D9 {
+    +save(entity: Invitation)
+  }
+  ApplicationService ..> SeatAllocationService
+  InvitationService ..> SeatAllocationService
+  ApplicationService ..> ApplicationRepository
+  InvitationService ..> InvitationRepository
+  MatchService ..> EligibilityPolicy
+  ApplicationService ..> EligibilityPolicy
+  ApplicationService ..> ScheduleConflictPolicy
+  InvitationService ..> EligibilityPolicy
+  InvitationService ..> ScheduleConflictPolicy
+  MatchService ..> OpportunityAccess : 候选池
+  ApplicationService ..|> RegistrationAccess
+  SeatAllocationService ..|> SeatAllocationAccess
+  ApplicationRepository ..> Application
+  InvitationRepository ..> Invitation
+  Application "0..1" -right- "0..1" Invitation : 接受后关联
+}
+
+package "M04   候补" as M04 {
+  class WaitlistService <<Service>> #DDF4EF {
+    +join(actor, id, request, key)
+    +leave(actor, id: UUID)
+    +listMine(actor, page, size)
+  }
+  class PromotionWorker <<Worker>> #E3EFFC {
+    +processPendingEvents()
+  }
+  class PromotionService <<Service>> #DDF4EF {
+    +promoteNext(id: UUID): PromotionResult
+  }
+  interface WaitlistAccess <<Access>> #EDE7F6 {
+    +positionOf(id: UUID, participantId: UUID): int
+    +hasPriority(id: UUID): boolean
+  }
+  interface WaitlistRepository <<Repository>> #FFF3D9 {
+    +findHead(id: UUID): WaitlistEntry?
+    +save(entry: WaitlistEntry)
+  }
+  interface PromotionEventRepository <<Repository>> #FFF3D9 {
+    +nextPending(id: UUID)
+    +save(event: PromotionEvent)
+  }
+  class PromotionEvent {
+    -opportunityId: UUID
+    -status: EventStatus
+  }
+  class "C12  候补记录\nWaitlistEntry" as WaitlistEntry {
+    -ticket: long
+    -status: WaitlistStatus
+    -applicationId: UUID?
+  }
+  WaitlistService ..> WaitlistRepository
+  WaitlistService ..|> WaitlistAccess
+  PromotionWorker ..> PromotionService
+  PromotionService ..> PromotionEventRepository
+  PromotionService ..> WaitlistEntry
+  WaitlistRepository ..> WaitlistEntry
+  PromotionEventRepository ..> PromotionEvent
+}
+
+package "M05   通知" as M05 {
+  class NotificationService <<Service>> #DDF4EF {
+    +create(eventId, recipientId, payload)
+  }
+  class NotificationPreferenceService <<Service>> #DDF4EF {
+    +update(actor, request)
+    +requestVerification(actor)
+    +confirmVerification(actor, code)
+  }
+  class OutboxService <<Service>> #DDF4EF {
+    +enqueue(notificationId, channel)
+  }
+  class MailDeliveryWorker <<Worker>> #E3EFFC {
+    +dispatch()
+  }
+  interface NotificationAccess <<Access>> #EDE7F6 {
+    +create(eventId, recipientId, payload)
+  }
+  interface NotificationRepository <<Repository>> #FFF3D9 {
+    +save(notification: Notification)
+  }
+  interface OutboxRepository <<Repository>> #FFF3D9 {
+    +claimReady(now, limit)
+    +save(task: MailOutbox)
+  }
+  class "C17  站内通知\nNotification" as Notification {
+    -recipientId: UUID
+    -readAt: OffsetDateTime?
+  }
+  class "C18  邮件任务\nMailOutbox" as MailOutbox {
+    -deliveryKey: String
+    -status: DeliveryStatus
+    -nextAttemptAt: OffsetDateTime?
+  }
+  NotificationService .right.> OutboxService
+  NotificationService ..> NotificationRepository
+  OutboxService ..> OutboxRepository
+  MailDeliveryWorker ..> OutboxRepository
+  NotificationService ..|> NotificationAccess
+  NotificationPreferenceService ..> AccountAccess : 偏好落库
+  NotificationRepository ..> Notification
+  OutboxRepository ..> MailOutbox
+  Notification "1" *-right- "0..1" MailOutbox
+}
+
+package "M06   记录" as M06 {
+  class AttendanceService <<Service>> #DDF4EF {
+    +record(actor, id, batch, key)
+    +confirmCompletion(actor, id, key)
+  }
+  class ParticipationService <<Service>> #DDF4EF {
+    +generate(applicationId: UUID)
+    +listMine(actor, page, size)
+  }
+  interface ParticipationAccess <<Access>> #EDE7F6 {
+    +listByOpportunity(id: UUID): ParticipationRefs
+  }
+  interface AttendanceRepository <<Repository>> #FFF3D9 {
+    +save(record: Attendance)
+  }
+  interface ParticipationRepository <<Repository>> #FFF3D9 {
+    +save(record: Participation)
+  }
+  class "C13  到场记录\nAttendance" as Attendance {
+    -applicationId: UUID
+    -recorderId: UUID
+    -result: AttendanceResult
+  }
+  class "C14  参与记录\nParticipation" as Participation {
+    -applicationId: UUID
+    -completedAt: OffsetDateTime?
+  }
+  AttendanceService ..> AttendanceRepository
+  AttendanceService .right.> ParticipationService
+  AttendanceService ..> RegistrationAccess : 已确认名单
+  ParticipationService ..> ParticipationRepository
+  ParticipationService ..|> ParticipationAccess
+  AttendanceRepository ..> Attendance
+  ParticipationRepository ..> Participation
+}
+
+package "M07   治理" as M07 {
+  class OrganizerReviewController <<Controller>> #E3EFFC {
+    +decideOrganizerApplication(id, request): OrganizerApplication
+  }
+  class OrganizerReviewService <<Service>> #DDF4EF {
+    +decide(actor, id, request): OrganizerApplication
+  }
+  class OpportunityReviewService <<Service>> #DDF4EF {
+    +review(actor, id, request)
+    +unpublish(actor, id: UUID)
+  }
+  class AccountGovernanceService <<Service>> #DDF4EF {
+    +searchAccounts(actor, filter)
+    +takeAccountAction(actor, id: UUID, request)
+  }
+  class ReportService <<Service>> #DDF4EF {
+    +submit(actor, id: UUID, request)
+    +decide(actor, id: UUID, request)
+  }
+  class ExportService <<Service>> #DDF4EF {
+    +createTask(actor, id: UUID, fields, key): ExportTask
+    +download(actor, exportId: UUID)
+  }
+  class StatisticsService <<Service>> #DDF4EF {
+    +aggregate(period, dimension)
+  }
+  interface GovernanceAccess <<Access>> #EDE7F6 {
+    +review(command): GovernanceResult
+  }
+  interface DecisionRepository <<Repository>> #FFF3D9 {
+    +save(decision: Decision)
+  }
+  interface ReportRepository <<Repository>> #FFF3D9 {
+    +save(report: Report)
+  }
+  interface MetricSnapshotRepository <<Repository>> #FFF3D9 {
+    +save(snapshot: MetricSnapshot)
+  }
+  interface ExportTaskRepository <<Repository>> #FFF3D9 {
+    +save(task: ExportTask)
+    +findById(exportId: UUID): ExportTask?
+  }
+  class "C21  治理处置\nDecision" as Decision {
+    -operatorId: UUID
+    -requestId: UUID?
+    -action: Action
+  }
+  class "C20  举报\nReport" as Report {
+    -reporterId: UUID
+    -status: ReportStatus
+  }
+  class "C22  统计快照\nMetricSnapshot" as MetricSnapshot {
+    -sampleSize: int
+    -suppressed: boolean
+  }
+  OrganizerReviewController ..> OrganizerReviewService
+  OrganizerReviewService ..> DecisionRepository
+  OrganizerReviewService ..> QualificationAccess : 资格变更
+  OrganizerReviewService ..|> GovernanceAccess
+  OpportunityReviewService ..|> GovernanceAccess
+  AccountGovernanceService ..|> GovernanceAccess
+  ReportService ..> ReportRepository
+  StatisticsService ..> MetricSnapshotRepository
+  ExportService ..> ExportTaskRepository
+  DecisionRepository ..> Decision
+  ReportRepository ..> Report
+  MetricSnapshotRepository ..> MetricSnapshot
+  Decision "0..*" -right- "0..1" Report
+}
+
+package "M08   审计" as M08 {
+  class DisclosureService <<Service>> #DDF4EF {
+    +grant(applicationId, consent)
+    +expire(now)
+  }
+  class DisclosurePolicy <<Policy>> #E3EFFC {
+    +filterFields(actor, application, fields, now): FieldSet
+  }
+  class AuditService <<Service>> #DDF4EF {
+    +record(event)
+    +recordDenied(actor, target, reason, requestId)
+  }
+  class ExportAuthorizationService <<Service>> #DDF4EF {
+    +checkScope(actor, id: UUID, fields)
+  }
+  interface DisclosureAccess <<Access>> #EDE7F6 {
+    +grant(applicationId, consent)
+    +saveTemporary(waitlistId, consent)
+    +transfer(waitlistId, applicationId, templateVersion)
+    +clearTemporary(waitlistId)
+    +visibleFields(actor, applicationId: UUID, fields): FieldSet
+  }
+  interface ExportAuthorizationAccess <<Access>> #EDE7F6 {
+    +checkScope(actor, id: UUID, fields)
+  }
+  interface AuditAccess <<Access>> #EDE7F6 {
+    +record(event)
+    +recordDenied(actor, target, reason, requestId)
+  }
+  interface DisclosureRepository <<Repository>> #FFF3D9 {
+    +save(disclosure: Disclosure)
+  }
+  interface AuditEventRepository <<Repository>> #FFF3D9 {
+    +append(event: AuditEvent)
+  }
+  interface ExportScopeRepository <<Repository>> #FFF3D9 {
+    +isAuthorized(actor, id: UUID, field)
+  }
+  class "C15  披露授权\nDisclosure" as Disclosure {
+    -applicationId: UUID
+    -retainUntil: OffsetDateTime
+    -revokedAt: OffsetDateTime?
+  }
+  class "C16  审计记录\nAuditEvent" as AuditEvent {
+    -actorId: UUID
+    -action: Action
+    -occurredAt: OffsetDateTime
+  }
+  DisclosureService ..> DisclosureRepository
+  DisclosureService ..> DisclosurePolicy
+  DisclosurePolicy ..> Disclosure
+  DisclosureService ..|> DisclosureAccess
+  AuditService ..> AuditEventRepository
+  AuditService ..|> AuditAccess
+  ExportAuthorizationService ..> ExportScopeRepository
+  ExportAuthorizationService ..|> ExportAuthorizationAccess
+  DisclosureRepository ..> Disclosure
+  AuditEventRepository ..> AuditEvent
+}
+
+SeatAllocationService ..> CapacityAccess : 条件占额
+ApplicationService ..> DisclosureAccess : 字段授权
+InvitationService ..> DisclosureAccess : 接受授权
+WaitlistService ..> DisclosureAccess : 暂存与清理
+PromotionService ..> DisclosureAccess : 转换授权
+PromotionService ..> SeatAllocationAccess : 候补占额
+AttendanceService ..> SeatAllocationAccess : 完成确认
+ExportService ..> ExportAuthorizationAccess : 校验范围
+ExportService ..> DisclosureAccess : 逐行过滤
+ExportService ..> AuditAccess : 导出审计
+OpportunityService ..> AccountAccess : 发布资格
+OpportunityReviewService ..> OpportunityGovernanceAccess : 审核决定
+
+legend bottom
+  虚线箭头表示使用依赖，空心三角加虚线表示实现对外访问接口，实线表示关联，实心菱形表示组合。
+  浅紫色为模块对外访问接口（Access），由提供方实现，跨模块调用只能经过该接口。
+  机会发布时普通活动至少一个时段，外部问卷无需时段。
+endlegend
+@enduml

@@ -134,7 +134,7 @@ paths:
       summary: 发起 GitHub OAuth 授权（适配边界）
       x-api-id: AUTH-04
       x-module: 账号与偏好
-      x-increment: v0.1
+      x-increment: v0.2
       x-requirements: [REQ-10]
       x-use-cases: [UC-02]
       security: []
@@ -158,7 +158,7 @@ paths:
       summary: GitHub OAuth 回调（适配边界）
       x-api-id: AUTH-05
       x-module: 账号与偏好
-      x-increment: v0.1
+      x-increment: v0.2
       x-requirements: [REQ-10]
       x-use-cases: [UC-02]
       security: []
