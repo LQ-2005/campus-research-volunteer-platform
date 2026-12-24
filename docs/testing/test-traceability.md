@@ -42,7 +42,7 @@
 | REQ-07 | 资格匹配 | `TC-API-MTC-001` | v0.2 | 覆盖 |
 | REQ-08 | 报名、预约、确认与取消 | `TC-UT-APP-001`、`TC-UT-APP-002`、`TC-UT-APP-003`、`TC-API-APP-001`、`TC-API-APP-002`、`TC-API-APP-004`、`TC-API-LST-002`、`TC-API-IDM-001`、`TC-API-IDM-002`、`TC-API-IDM-006`、`TC-CON-APP-001`、`TC-CON-APP-002`、`TC-CON-APP-005`、`TC-IT-APP-003`、`TC-E2E-V02-001` | v0.2 | 覆盖 |
 | REQ-09 | 候补队列与自动补位 | `TC-UT-WL-001`、`TC-UT-WL-002`、`TC-API-WL-001`～`TC-API-WL-003`、`TC-API-IDM-007`、`TC-CON-WL-001`、`TC-CON-WL-002`、`TC-E2E-V02-001` | v0.2 | 覆盖 |
-| REQ-10 | GitHub OAuth 登录 | `TC-API-AUTH-004`、`TC-API-AUTH-005`、`TC-IT-AUTH-001`、`TC-FLT-AUTH-001`、`TC-FLT-AUTH-002` | v0.1 | 覆盖 |
+| REQ-10 | GitHub OAuth 登录 | `TC-API-AUTH-004`、`TC-API-AUTH-005`、`TC-IT-AUTH-001`、`TC-FLT-AUTH-001`、`TC-FLT-AUTH-002` | v0.2 | 覆盖 |
 | REQ-11 | 参与记录 | `TC-API-REC-001`、`TC-API-REC-002`、`TC-API-OPP-005`、`TC-E2E-V03-001` | v0.3 | 覆盖 |
 | REQ-12 | 字段级隐私授权与访问审计 | `TC-API-APP-003`、`TC-API-LST-001`、`TC-API-LST-002`、`TC-API-EXP-001`、`TC-API-EXP-002`、`TC-PRV-LST-001`～`TC-PRV-LST-003`、`TC-PRV-EXP-001`、`TC-PRV-EXP-002`、`TC-PRV-APP-001`、`TC-PRV-APP-002`、`TC-IT-EXP-001` | v0.2 / v0.3 | 覆盖 |
 | REQ-13 | 站内通知与主动邮件通知 | `TC-UT-NTF-001`、`TC-API-NTF-001`～`TC-API-NTF-004`、`TC-API-PREF-001`～`TC-API-PREF-003`、`TC-IT-APP-001`、`TC-IT-APP-002`、`TC-IT-NTF-001`、`TC-FLT-NTF-001`～`TC-FLT-NTF-004` | v0.3 | 覆盖 |
@@ -62,7 +62,7 @@
 | 用例 | 名称 | 测试用例 | 版本 |
 | --- | --- | --- | --- |
 | UC-01 | 注册平台账号 | `TC-API-AUTH-001`、`TC-E2E-V01-001` | v0.1 |
-| UC-02 | 登录系统 | `TC-API-AUTH-002`～`TC-API-AUTH-007`、`TC-IT-AUTH-001`、`TC-FLT-AUTH-001`、`TC-FLT-AUTH-002`、`TC-E2E-V01-001` | v0.1 |
+| UC-02 | 登录系统 | `TC-API-AUTH-002`～`TC-API-AUTH-007`、`TC-IT-AUTH-001`、`TC-FLT-AUTH-001`、`TC-FLT-AUTH-002`、`TC-E2E-V01-001` | v0.1 / v0.2 |
 | UC-03 | 维护个人偏好档案 | `TC-UT-PROF-001`、`TC-API-PROF-001`、`TC-API-PROF-002`、`TC-IT-OPP-001` | v0.1 |
 | UC-04 | 浏览与筛选活动 | `TC-API-OPP-001`、`TC-API-GEN-002`、`TC-E2E-V01-005` | v0.1 |
 | UC-05 | 查看活动详情 | `TC-API-OPP-002`、`TC-E2E-V01-004` | v0.1 |
@@ -200,16 +200,16 @@
 
 | 类型 | v0.1 | v0.2 | v0.3 | 合计 |
 | --- | --- | --- | --- | --- |
-| 单元测试 | 13 | 0 | 0 | 13 |
-| 接口测试 | 24 | 24 | 30 | 78 |
-| 集成测试 | 4 | 4 | 2 | 10 |
+| 单元测试 | 5 | 7 | 1 | 13 |
+| 接口测试 | 22 | 26 | 30 | 78 |
+| 集成测试 | 3 | 5 | 2 | 10 |
 | 并发测试 | 0 | 9 | 0 | 9 |
 | 隐私与审计测试 | 1 | 4 | 3 | 8 |
-| 故障与容错测试 | 2 | 1 | 4 | 7 |
+| 故障与容错测试 | 0 | 3 | 4 | 7 |
 | 端到端与用户验收 | 5 | 2 | 3 | 10 |
-| 合计 | 49 | 44 | 42 | 135 |
+| 合计 | 36 | 56 | 43 | 135 |
 
-统计口径：按用例「版本」列的首个可执行增量归类，跨版本用例计入首个版本。v0.1 的 49 条为写满前置条件、步骤、输入与预期结果的完整用例。
+统计口径：按用例「版本」列的首个可执行增量归类，跨版本用例计入首个版本。v0.1 的 36 条为写满前置条件、步骤、输入与预期结果的完整用例。
 
 ## 8. 遗漏清单
 
@@ -221,7 +221,7 @@
 
 需说明的两条部分覆盖：
 
-- REQ-18 在 v0.1 只验证「发布即进入公开列表」，审核与举报处理在 v0.3 用例中验证，因此 v0.1 验收记录不得引用 v0.3 结论。
+- REQ-18 在 v0.1 只验证「发布即进入登录后的机会列表」，审核与举报处理在 v0.3 用例中验证，因此 v0.1 验收记录不得引用 v0.3 结论。
 - REQ-21 在 v0.1 只验证组织者资格申请与审核，封禁、解封与资格收回在 v0.3 验证。
 
 ## 9. 孤立用例清单
