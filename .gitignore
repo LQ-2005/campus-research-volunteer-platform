@@ -1,1 +1,5 @@
 backend/target/
+
+# IntelliJ IDEA 添加IDEA中的文件
+**/.idea/
+**/*.iml
