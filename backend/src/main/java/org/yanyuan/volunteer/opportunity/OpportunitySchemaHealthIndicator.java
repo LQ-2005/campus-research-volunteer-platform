@@ -1,0 +1,32 @@
+package org.yanyuan.volunteer.opportunity;
+
+import org.springframework.boot.actuate.health.AbstractHealthIndicator;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+@Component("opportunitySchema")
+public class OpportunitySchemaHealthIndicator extends AbstractHealthIndicator {
+    private final JdbcTemplate jdbc;
+
+    public OpportunitySchemaHealthIndicator(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    protected void doHealthCheck(Health.Builder builder) {
+        // Flyway can create its history table even when no migration was packaged.
+        Boolean ready = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM flyway_schema_history WHERE version = '1' AND success
+                ) AND to_regclass('account') IS NOT NULL
+                  AND to_regclass('opportunity') IS NOT NULL
+                  AND to_regclass('schedule') IS NOT NULL
+                """, Boolean.class);
+        if (Boolean.TRUE.equals(ready)) {
+            builder.up();
+        } else {
+            builder.down();
+        }
+    }
+}

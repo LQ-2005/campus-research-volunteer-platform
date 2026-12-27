@@ -1,13 +1,32 @@
 # 后端启动与健康检查
 
-需要 Java 21 和 Maven 3.6.3 或以上版本。在 `backend` 目录执行：
+在仓库根目录打开 PowerShell 7，使用 Java 21、Maven 和 Docker Compose。先用 `mvn -version` 确认 Maven 正在使用的 Java 版本。
 
-```bash
-mvn test
-mvn spring-boot:run
+本地 PostgreSQL 和 Spring Boot 共用环境变量 `DB_PASSWORD`。首次初始化时自行设置密码。已有数据卷请使用原数据库密码，修改环境变量不会重置卷中的密码。在同一个终端执行以下命令。
+
+```powershell
+$env:DB_PASSWORD = Read-Host 'PostgreSQL password' -MaskInput
+docker compose up -d --wait postgres
+mvn -f backend/pom.xml spring-boot:run
 ```
 
-启动后访问 `http://localhost:8080/actuator/health`，正常响应为 `{"status":"UP"}`。此接口目前仅检查应用进程，尚未接入 PostgreSQL、Flyway 或其他外部服务。
+使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置同一个 `DB_PASSWORD`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
+
+## 查看迁移和就绪状态
+
+应用启动时，Flyway 从 `src/main/resources/db/migration` 加载 SQL。在另一个终端查看结果。
+
+```powershell
+Invoke-RestMethod http://localhost:8080/actuator/health/readiness
+docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank"
+docker exec campus-postgres psql -U campus -d campus -c "\dt"
+```
+
+V1 成功时，历史表中版本 1 的 `success` 为 `t`，并能看到 `account`、`opportunity`、`schedule`。就绪端点检查应用是否接收请求、数据库连接、V1 成功记录及这三张表是否存在。全部正常时返回 HTTP 200 和 `UP`。应用运行中如缺表或缺少 V1 成功记录，就绪端点返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+
+## 后端 CI
+
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`。已有的 `HealthEndpointTest` 启动 Spring 上下文并检查总体健康状态，其中包含业务表检查。当前检查范围止于数据库就绪，活动发布和检索需单独验收。
 
 ## 项目结构
 
@@ -24,6 +43,4 @@ mvn spring-boot:run
 | `governance` | 平台治理与导出 |
 | `audit` | 隐私授权与审计 |
 
-各业务模块预留 `controller`、`service`、`mapper` 和 `entity` 目录，分别用于接口、业务处理、数据访问和业务实体。跨模块调用通过公开能力协作，数据写入职责以概要架构设计为准。当前目录为占位，尚未实现业务接口或数据库访问。
-
-`src/main/resources/db/migration` 为后续 Flyway 迁移脚本预留。数据访问方案仍需在 Spring Data JPA 与 MyBatis-Plus 之间确定，因此目前未添加持久化、数据库驱动、Flyway 或 Spring Security 依赖，也没有配置数据库连接或认证。相关能力将在实现对应功能时接入。
+各业务模块预留 `controller`、`service`、`mapper` 和 `entity` 目录，分别用于接口、业务处理、数据访问和业务实体。当前使用 Spring JDBC 访问 PostgreSQL。跨模块调用通过公开能力协作，数据写入职责以概要架构设计为准。
