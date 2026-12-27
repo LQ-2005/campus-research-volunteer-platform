@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -155,6 +156,26 @@ public class AuthController {
                 .maxAge(Duration.ZERO)
                 .build();
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie.toString()).build();
+    }
+
+    @Operation(operationId = "getCurrentUser", summary = "AUTH-07 查询当前用户",
+            description = "通过 YY_SESSION 查询当前账号和有效角色。当前档案未实现，profileCompleted 为 false，displayName 暂不返回。",
+            tags = "账号与登录")
+    @ApiResponse(responseCode = "200", description = "当前用户",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = AuthService.CurrentUser.class)))
+    @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED 未登录或会话失效",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @GetMapping("/api/v1/me")
+    public ResponseEntity<AuthService.CurrentUser> getCurrentUser(
+            @CookieValue(name = "YY_SESSION", required = false) String sessionToken) {
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(auth.current(sessionToken));
+    }
+
+    @ExceptionHandler(AuthService.UnauthenticatedException.class)
+    ResponseEntity<ApiError> unauthenticated() {
+        return ResponseEntity.status(401).header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(error("UNAUTHENTICATED", "请重新登录", null));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

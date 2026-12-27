@@ -38,7 +38,7 @@ class RegistrationConfig {
         handler.setCsrfRequestAttributeName(null);
         filter.setRequestHandler(handler);
         var registration = new FilterRegistrationBean<>(filter);
-        registration.addUrlPatterns("/api/v1/auth/*", "/swagger-ui.html", "/swagger-ui/*",
+        registration.addUrlPatterns("/api/v1/auth/*", "/api/v1/me", "/swagger-ui.html", "/swagger-ui/*",
                 "/v3/api-docs", "/v3/api-docs/*");
         return registration;
     }

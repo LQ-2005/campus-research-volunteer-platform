@@ -68,6 +68,28 @@ public class AuthService {
         sessions.revoke(sessionToken);
     }
 
+    public CurrentUser current(String sessionToken) {
+        var session = sessions.find(sessionToken).orElseThrow(UnauthenticatedException::new);
+        var account = accounts.findCurrentAccount(session.accountId());
+        if (account.isEmpty() || !"ACTIVE".equals(account.get().accountStatus())) {
+            sessions.revoke(sessionToken);
+            throw new UnauthenticatedException();
+        }
+        var current = account.get();
+        // 当前尚未交付档案持久化；昵称无数据来源，不以邮箱或真实姓名替代。
+        return new CurrentUser(current.accountId(), null, current.roles(), current.accountStatus(),
+                false, current.emailVerified(), current.mailNotificationEnabled());
+    }
+
+    public record CurrentUser(UUID accountId,
+                              @com.fasterxml.jackson.annotation.JsonInclude(
+                                      com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                              String displayName,
+                              List<String> roles, String accountStatus, boolean profileCompleted,
+                              boolean emailVerified, boolean mailNotificationEnabled) {}
+
+    public static class UnauthenticatedException extends RuntimeException {}
+
     public record Me(UUID accountId, String accountStatus, List<String> roles, boolean profileCompleted) {}
 
     public record SessionInfo(UUID accountId, List<String> roles, String accountStatus,

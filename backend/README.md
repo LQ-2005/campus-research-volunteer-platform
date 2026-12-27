@@ -59,13 +59,21 @@ Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSessio
 
 成功返回 200 和账号、角色、入口及过期时间，设置有效期 12 小时的 `YY_SESSION`（HttpOnly、SameSite=Lax），并轮换 `XSRF-TOKEN`。后续请求须读取新的 CSRF Cookie。密码错误或账号不存在返回 401；正确凭据对应封禁账号或运营账号时返回 403。账号与来源 IP 分别按一分钟窗口限制最多 10 次登录请求（含成功及处理中请求），超限返回 429 和 `Retry-After: 60`。
 
-本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。当前用户查询及业务接口认证接入在后续 AUTH-07 中完成。
+本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。业务接口的权限校验随各自功能接入。
 
 ## AUTH-03 退出登录
 
 `POST /api/v1/auth/logout` 无请求体，携带当前 `YY_SESSION` Cookie 和 `X-XSRF-TOKEN` 请求头。成功撤销当前会话，清除登录 Cookie（`Path=/`、`Max-Age=0`），轮换 `XSRF-TOKEN`，返回无响应体的 204。同一账号的其他会话不受影响。
 
 未携带登录 Cookie、会话已失效或重复退出时也返回 204；但仍需通过 CSRF 校验，令牌缺失或错误返回 403。首次请求可先向退出路径发 OPTIONS 获取 CSRF Cookie，重复退出时使用上次响应中的新令牌。Swagger 中可在登录后直接调用退出接口。本功能沿用内存会话，不涉及数据库迁移。
+
+## AUTH-07 查询当前用户
+
+登录后携带 `YY_SESSION` 调用 `GET /api/v1/me`，返回当前账号 ID、有效角色、账号状态及邮箱验证和通知开关。每次查询从数据库读取最新状态，不使用登录时的角色快照；客户端传入的账号 ID 不参与身份判定。响应设置 `Cache-Control: no-store`。GET 不需要 CSRF 请求头，但会提供 CSRF Cookie 供后续写请求使用。
+
+未登录、未知/过期/已退出会话返回 `401 UNAUTHENTICATED`。账号被删除或封禁也返回 401，并撤销本次会话。此查询不能代替后续各业务接口的权限校验。
+
+当前档案功能尚未落库，`profileCompleted=false`；注册昵称尚未持久化，暂省略 OpenAPI 非必填的 `displayName`，不拿邮箱或真实姓名替代。后续档案功能需接入完整度计算，昵称需先明确持久化设计。本轮无数据库迁移。
 
 ## 后端 CI
 

@@ -53,6 +53,26 @@ public class AccountRepository {
         return Optional.of(account.withRoles(roles));
     }
 
+    public Optional<CurrentAccount> findCurrentAccount(UUID accountId) {
+        // 一个查询快照读取账号与有效角色，不使用会话中缓存的角色。
+        return jdbc.query("""
+                SELECT a.id, a.status, a.email_verified_at IS NOT NULL AS email_verified,
+                       a.mail_enabled,
+                       ARRAY(SELECT r.role FROM role_assignment r
+                             WHERE r.account_id = a.id AND r.status = 'ACTIVE'
+                               AND r.effective_at <= CURRENT_TIMESTAMP
+                             ORDER BY r.role) AS roles
+                FROM account a WHERE a.id = ?
+                """, (rs, rowNum) -> new CurrentAccount(
+                rs.getObject("id", UUID.class), rs.getString("status"),
+                List.of((String[]) rs.getArray("roles").getArray()),
+                rs.getBoolean("email_verified"), rs.getBoolean("mail_enabled")), accountId)
+                .stream().findFirst();
+    }
+
+    public record CurrentAccount(UUID accountId, String accountStatus, List<String> roles,
+                                 boolean emailVerified, boolean mailNotificationEnabled) {}
+
     public record LoginAccount(
             UUID accountId,
             String passwordHash,
