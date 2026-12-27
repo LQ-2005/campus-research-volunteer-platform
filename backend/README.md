@@ -59,7 +59,13 @@ Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSessio
 
 成功返回 200 和账号、角色、入口及过期时间，设置有效期 12 小时的 `YY_SESSION`（HttpOnly、SameSite=Lax），并轮换 `XSRF-TOKEN`。后续请求须读取新的 CSRF Cookie。密码错误或账号不存在返回 401；正确凭据对应封禁账号或运营账号时返回 403。账号与来源 IP 分别按一分钟窗口限制最多 10 次登录请求（含成功及处理中请求），超限返回 429 和 `Retry-After: 60`。
 
-本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。当前仅交付会话签发，退出、当前用户查询及业务接口认证接入在后续 AUTH-03/AUTH-07 中完成。
+本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。当前用户查询及业务接口认证接入在后续 AUTH-07 中完成。
+
+## AUTH-03 退出登录
+
+`POST /api/v1/auth/logout` 无请求体，携带当前 `YY_SESSION` Cookie 和 `X-XSRF-TOKEN` 请求头。成功撤销当前会话，清除登录 Cookie（`Path=/`、`Max-Age=0`），轮换 `XSRF-TOKEN`，返回无响应体的 204。同一账号的其他会话不受影响。
+
+未携带登录 Cookie、会话已失效或重复退出时也返回 204；但仍需通过 CSRF 校验，令牌缺失或错误返回 403。首次请求可先向退出路径发 OPTIONS 获取 CSRF Cookie，重复退出时使用上次响应中的新令牌。Swagger 中可在登录后直接调用退出接口。本功能沿用内存会话，不涉及数据库迁移。
 
 ## 后端 CI
 

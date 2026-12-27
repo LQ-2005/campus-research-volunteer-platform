@@ -64,6 +64,10 @@ public class AuthService {
                         credentials.accountStatus(), "USER", issued.expiresAt()));
     }
 
+    public void logout(String sessionToken) {
+        sessions.revoke(sessionToken);
+    }
+
     public record Me(UUID accountId, String accountStatus, List<String> roles, boolean profileCompleted) {}
 
     public record SessionInfo(UUID accountId, List<String> roles, String accountStatus,

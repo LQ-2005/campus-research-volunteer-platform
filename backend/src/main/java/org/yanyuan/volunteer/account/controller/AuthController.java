@@ -26,6 +26,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -130,6 +131,30 @@ public class AuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
                 .body(result.sessionInfo());
+    }
+
+    // AUTH-03 / UC-02
+    @Operation(operationId = "logout", summary = "AUTH-03 退出登录",
+            description = "通过 CSRF 校验后，无论会话是否存在均返回 204；清除登录 Cookie 并轮换 CSRF 令牌。",
+            tags = "账号与登录")
+    @ApiResponse(responseCode = "204", description = "退出成功，无响应体", content = @Content)
+    @ApiResponse(responseCode = "403", description = "CSRF 令牌缺失或无效", content = @Content)
+    @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR 退出失败",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @PostMapping("/api/v1/auth/logout")
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = "YY_SESSION", required = false) String sessionToken,
+            HttpServletRequest request, HttpServletResponse response) {
+        auth.logout(sessionToken);
+        csrfTokens.saveToken(csrfTokens.generateToken(request), request, response);
+        ResponseCookie cookie = ResponseCookie.from("YY_SESSION", "")
+                .httpOnly(true)
+                .secure(sessionCookieSecure)
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(Duration.ZERO)
+                .build();
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie.toString()).build();
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

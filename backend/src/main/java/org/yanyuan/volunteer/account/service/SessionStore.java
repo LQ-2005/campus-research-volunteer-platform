@@ -30,6 +30,11 @@ public class SessionStore {
         return new IssuedSession(token, expiresAt);
     }
 
+    /** 原子移除指定会话；缺失、过期或已撤销时返回 false。 */
+    public boolean revoke(String token) {
+        return token != null && sessions.asMap().remove(token) != null;
+    }
+
     public record IssuedSession(String token, Instant expiresAt) {}
 
     public record Session(UUID accountId, List<String> roles, String accountStatus, Instant expiresAt) {}
