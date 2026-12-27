@@ -10,6 +10,16 @@ spring:
     locations: classpath:db/migration
     fail-on-missing-locations: true
 
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  paths-to-match: /api/v1/**
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+    disable-swagger-default-url: true
+    csrf:
+      enabled: true
+
 management:
   endpoint:
     health:

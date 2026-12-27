@@ -24,6 +24,14 @@ docker exec campus-postgres psql -U campus -d campus -c "\dt"
 
 V1 成功时，历史表中版本 1 的 `success` 为 `t`，并能看到 `account`、`opportunity`、`schedule`。就绪端点检查应用是否接收请求、数据库连接、V1 成功记录及这三张表是否存在。全部正常时返回 HTTP 200 和 `UP`。应用运行中如缺表或缺少 V1 成功记录，就绪端点返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
+## Swagger UI 接口调试
+
+启动后打开 `http://localhost:8080/swagger-ui/index.html`。页面展示已实现的 `/api/v1/**` 接口，JSON 文档位于 `/v3/api-docs`。完整设计契约仍以 `docs/design/openapi.yaml` 为准。
+
+展开「AUTH-01 邮箱注册」，点击「Try it out」，填写邮箱和密码，再点击「Execute」。打开页面会下发 `XSRF-TOKEN` Cookie，Swagger UI 自动将它放入 `X-XSRF-TOKEN` 请求头。重复使用邮箱会返回 409。请求会真实写入当前连接的数据库，请使用开发环境账号。
+
+若遇到 CSRF 403，刷新页面取得 Cookie 后重试。部署时可设置 `API_DOCS_ENABLED=false` 同时关闭 UI 和文档端点。当前使用 Springdoc 2.8.14，与 Spring Boot 3.5.x 的兼容范围及 CSRF 配置参见 [Springdoc 官方说明](https://springdoc.org/v2/faq.html)。
+
 ## AUTH-01 邮箱注册
 
 V2 按数据字典 C01、C02 更新 `account` 并创建 `role_assignment`。V1 只有用户名和单个角色，无法据此推断登录邮箱和密码。若 V1 已有账号，迁移会停止并保留原数据，需先确定存量账号映射方案。
