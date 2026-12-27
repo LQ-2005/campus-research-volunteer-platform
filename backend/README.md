@@ -24,6 +24,27 @@ docker exec campus-postgres psql -U campus -d campus -c "\dt"
 
 V1 成功时，历史表中版本 1 的 `success` 为 `t`，并能看到 `account`、`opportunity`、`schedule`。就绪端点检查应用是否接收请求、数据库连接、V1 成功记录及这三张表是否存在。全部正常时返回 HTTP 200 和 `UP`。应用运行中如缺表或缺少 V1 成功记录，就绪端点返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
+## AUTH-01 邮箱注册
+
+V2 按数据字典 C01、C02 更新 `account` 并创建 `role_assignment`。V1 只有用户名和单个角色，无法据此推断登录邮箱和密码。若 V1 已有账号，迁移会停止并保留原数据，需先确定存量账号映射方案。
+
+在 PowerShell 7 中先向注册路径发送 OPTIONS 获取 CSRF Cookie，再用同一会话提交 JSON。
+
+```powershell
+$registerUrl = [uri]'http://localhost:8080/api/v1/auth/register'
+Invoke-WebRequest -Method Options -Uri $registerUrl -SessionVariable registrationSession | Out-Null
+$token = $registrationSession.Cookies.GetCookies($registerUrl)['XSRF-TOKEN'].Value
+$body = @{
+    accountName = 'student@example.org'
+    password = Read-Host '输入注册密码' -MaskInput
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSession -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType 'application/json' -Body $body
+```
+
+邮箱去除首尾空白、转小写后须为 4 至 32 个字符。密码至少 8 个字符且包含字母和数字。可选的 `displayName` 暂不保存，避免将昵称写入报名用的档案姓名。成功响应为 201，账号状态为 `ACTIVE`，仅具备 `PARTICIPANT` 角色，`profileCompleted=false`。注册不会建立登录会话。
+
+重复邮箱返回 409，字段错误返回 422，缺失或错误的 CSRF 令牌返回 403。单实例对同一邮箱每分钟允许 10 次通过字段校验的注册请求，超限返回 429。
+
 ## 后端 CI
 
 涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`。已有的 `HealthEndpointTest` 启动 Spring 上下文并检查总体健康状态，其中包含业务表检查。当前检查范围止于数据库就绪，活动发布和检索需单独验收。
