@@ -40,6 +40,14 @@ public class AuthService {
     }
 
     public LoginResult loginUser(LoginRequest request) {
+        return login(request, false);
+    }
+
+    public LoginResult loginAsAdministrator(LoginRequest request) {
+        return login(request, true);
+    }
+
+    private LoginResult login(LoginRequest request, boolean administratorEntry) {
         var account = accounts.findLoginAccount(request.accountName());
         if (account.isEmpty()) {
             throw LoginException.invalidCredentials();
@@ -53,7 +61,7 @@ public class AuthService {
         if ("BANNED".equals(credentials.accountStatus())) {
             throw new LoginException("ACCOUNT_BANNED");
         }
-        if (credentials.roles().contains("ADMIN")) {
+        if (credentials.roles().contains("ADMIN") != administratorEntry) {
             throw new LoginException("ADMIN_ENTRY_REQUIRED");
         }
 
@@ -61,7 +69,7 @@ public class AuthService {
         return new LoginResult(
                 issued.token(),
                 new SessionInfo(credentials.accountId(), credentials.roles(),
-                        credentials.accountStatus(), "USER", issued.expiresAt()));
+                        credentials.accountStatus(), administratorEntry ? "ADMIN" : "USER", issued.expiresAt()));
     }
 
     public void logout(String sessionToken) {

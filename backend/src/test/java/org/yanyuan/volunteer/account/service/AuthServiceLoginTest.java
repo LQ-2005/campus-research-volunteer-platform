@@ -102,4 +102,16 @@ class AuthServiceLoginTest {
         assertEquals("ADMIN_ENTRY_REQUIRED", error.code());
         verify(sessions, never()).issue(any(), any(), any());
     }
+
+    @Test
+    void ordinaryUserCannotCreateAdministratorSession() {
+        when(accounts.findLoginAccount("student@example.org")).thenReturn(Optional.of(
+                new AccountRepository.LoginAccount(UUID.randomUUID(), "hash", "ACTIVE", List.of("PARTICIPANT"))));
+        when(passwords.matches("Example12345", "hash")).thenReturn(true);
+        var service = new AuthService(accounts, passwords, transactions, sessions);
+        var error = assertThrows(AuthService.LoginException.class,
+                () -> service.loginAsAdministrator(new LoginRequest("student@example.org", "Example12345")));
+        assertEquals("ADMIN_ENTRY_REQUIRED", error.code());
+        verify(sessions, never()).issue(any(), any(), any());
+    }
 }

@@ -61,6 +61,14 @@ Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSessio
 
 本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。业务接口的权限校验随各自功能接入。
 
+## AUTH-06 运营者独立入口登录
+
+`POST /api/v1/admin/auth/login` 接收与普通登录相同的 `accountName`、`password`，仅允许具备已生效且未撤销的 `ADMIN` 角色的账号。成功返回 `entry: "ADMIN"`，签发 `YY_SESSION` 并轮换 CSRF 令牌；之后可使用现有 `/api/v1/me` 和 `/api/v1/auth/logout`。
+
+普通账号进入管理入口、运营账号进入普通入口均返回 `403 ADMIN_ENTRY_REQUIRED`。凭据错误返回 401，封禁返回 403；失败不签发会话。入口由服务端路由确定，请求体里的 `entry` 不改变入口。两种登录共享账号/IP 限流计数，切换入口不会重置额度。
+
+Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OPTIONS 获取 CSRF Cookie，再带 `X-XSRF-TOKEN` 提交。缺失或错误的 CSRF 令牌返回 403。本次不创建默认运营账号、不添加授予角色接口；需使用已配置有效 ADMIN 角色的账号。集成测试中的运营角色仅在回滚事务内创建。本功能无数据库迁移，不包含运营业务接口的权限实现。
+
 ## AUTH-03 退出登录
 
 `POST /api/v1/auth/logout` 无请求体，携带当前 `YY_SESSION` Cookie 和 `X-XSRF-TOKEN` 请求头。成功撤销当前会话，清除登录 Cookie（`Path=/`、`Max-Age=0`），轮换 `XSRF-TOKEN`，返回无响应体的 204。同一账号的其他会话不受影响。

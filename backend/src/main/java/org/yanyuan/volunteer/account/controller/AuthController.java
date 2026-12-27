@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -108,6 +109,36 @@ public class AuthController {
     public ResponseEntity<?> loginWithPassword(
             @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
+        return login(request, httpRequest, httpResponse, () -> auth.loginUser(request));
+    }
+
+    // AUTH-06 / UC-02
+    @Operation(operationId = "loginAsAdministrator", summary = "AUTH-06 运营者独立入口登录",
+            description = "仅有效 ADMIN 账号可登录；入口由服务端路由指定。成功签发 YY_SESSION 并轮换 CSRF 令牌。",
+            tags = "账号与登录")
+    @ApiResponse(responseCode = "200", description = "管理入口会话，entry 为 ADMIN",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = AuthService.SessionInfo.class)))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST 请求格式错误",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "401", description = "INVALID_CREDENTIALS 凭据错误",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "403", description = "ACCOUNT_BANNED、ADMIN_ENTRY_REQUIRED 或 CSRF 校验失败",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "422", description = "FIELD_INVALID 字段校验失败",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_ATTEMPTS 请求过于频繁",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR 登录失败",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @PostMapping("/api/v1/admin/auth/login")
+    public ResponseEntity<?> loginAsAdministrator(
+            @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        return login(request, httpRequest, httpResponse, () -> auth.loginAsAdministrator(request));
+    }
+
+    private ResponseEntity<?> login(LoginRequest request, HttpServletRequest httpRequest,
+                                    HttpServletResponse httpResponse, Supplier<AuthService.LoginResult> authenticate) {
         // 在验证凭据之前原子计数，账号与来源 IP 分别限流，包含正在处理的请求。
         int ipAttempts = loginAttempts.get("ip:" + httpRequest.getRemoteAddr(), key -> new AtomicInteger())
                 .incrementAndGet();
@@ -120,7 +151,7 @@ public class AuthController {
             return tooManyLoginAttempts();
         }
 
-        var result = auth.loginUser(request);
+        var result = authenticate.get();
         csrfTokens.saveToken(csrfTokens.generateToken(httpRequest), httpRequest, httpResponse);
         ResponseCookie cookie = ResponseCookie.from("YY_SESSION", result.sessionToken())
                 .httpOnly(true)
@@ -202,7 +233,7 @@ public class AuthController {
             case "ACCOUNT_BANNED" -> ResponseEntity.status(403)
                     .body(error("ACCOUNT_BANNED", "账号已被封禁", null));
             case "ADMIN_ENTRY_REQUIRED" -> ResponseEntity.status(403)
-                    .body(error("ADMIN_ENTRY_REQUIRED", "请使用运营者登录入口", null));
+                    .body(error("ADMIN_ENTRY_REQUIRED", "账号与登录入口不匹配，请使用对应入口", null));
             default -> ResponseEntity.internalServerError()
                     .body(error("INTERNAL_ERROR", "登录失败，请稍后重试", null));
         };

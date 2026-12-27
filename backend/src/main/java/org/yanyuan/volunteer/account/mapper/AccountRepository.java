@@ -48,6 +48,7 @@ public class AccountRepository {
                 SELECT role
                 FROM role_assignment
                 WHERE account_id = ? AND status = 'ACTIVE'
+                  AND effective_at <= CURRENT_TIMESTAMP
                 ORDER BY role
                 """, (rs, rowNum) -> rs.getString("role"), account.accountId());
         return Optional.of(account.withRoles(roles));

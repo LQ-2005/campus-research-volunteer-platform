@@ -38,7 +38,11 @@ class AuthControllerLoginTest {
     }
 
     private MockHttpServletRequestBuilder login(String email, String ip) {
-        return post("/api/v1/auth/login").contentType("application/json")
+        return login("/api/v1/auth/login", email, ip);
+    }
+
+    private MockHttpServletRequestBuilder login(String path, String email, String ip) {
+        return post(path).contentType("application/json")
                 .cookie(new Cookie("XSRF-TOKEN", "before-login"))
                 .header("X-XSRF-TOKEN", "before-login")
                 .with(request -> { request.setRemoteAddr(ip); return request; })
@@ -107,5 +111,31 @@ class AuthControllerLoginTest {
         mvc.perform(login("student@example.org", "127.0.0.1"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.message").value("请求失败，请稍后重试"));
+    }
+
+    @Test
+    void accountLimitIsSharedBetweenLoginEntries() throws Exception {
+        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginAsAdministrator(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        for (int i = 0; i < 10; i++) {
+            String path = i % 2 == 0 ? "/api/v1/auth/login" : "/api/v1/admin/auth/login";
+            mvc.perform(login(path, "admin@example.org", "10.0.0." + i)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("/api/v1/admin/auth/login", "admin@example.org", "10.0.0.20"))
+                .andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "60"));
+        verify(auth, times(5)).loginUser(any());
+        verify(auth, times(5)).loginAsAdministrator(any());
+    }
+
+    @Test
+    void adminEntryLimitsSourceIpAcrossAccounts() throws Exception {
+        when(auth.loginAsAdministrator(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        for (int i = 0; i < 10; i++) {
+            mvc.perform(login("/api/v1/admin/auth/login", "admin" + i + "@example.org", "127.0.0.1"))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("/api/v1/admin/auth/login", "another@example.org", "127.0.0.1"))
+                .andExpect(status().isTooManyRequests()).andExpect(cookie().doesNotExist("YY_SESSION"));
+        verify(auth, times(10)).loginAsAdministrator(any());
     }
 }
