@@ -19,9 +19,14 @@ class RegistrationConfig {
     }
 
     @Bean
-    FilterRegistrationBean<CsrfFilter> registrationCsrf() {
+    CookieCsrfTokenRepository csrfTokens() {
         var tokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
         tokens.setCookieCustomizer(cookie -> cookie.sameSite("Lax"));
+        return tokens;
+    }
+
+    @Bean
+    FilterRegistrationBean<CsrfFilter> registrationCsrf(CookieCsrfTokenRepository tokens) {
         var filter = new CsrfFilter(tokens);
         var handler = new CsrfTokenRequestAttributeHandler() {
             @Override

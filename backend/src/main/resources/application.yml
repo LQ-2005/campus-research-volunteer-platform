@@ -20,6 +20,11 @@ springdoc:
     csrf:
       enabled: true
 
+app:
+  session:
+    # 本地 HTTP 调试使用 false，生产环境应设为 true。
+    cookie-secure: ${SESSION_COOKIE_SECURE:false}
+
 management:
   endpoint:
     health:

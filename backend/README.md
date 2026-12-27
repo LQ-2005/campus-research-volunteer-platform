@@ -53,6 +53,14 @@ Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSessio
 
 重复邮箱返回 409，字段错误返回 422，缺失或错误的 CSRF 令牌返回 403。单实例对同一邮箱每分钟允许 10 次通过字段校验的注册请求，超限返回 429。
 
+## AUTH-02 密码登录
+
+`POST /api/v1/auth/login` 接收字符串字段 `accountName`、`password`。可在 Swagger 中用已注册账号调试；直接请求时先向同一路径发 OPTIONS 获取 `XSRF-TOKEN`，再通过 `X-XSRF-TOKEN` 请求头提交。
+
+成功返回 200 和账号、角色、入口及过期时间，设置有效期 12 小时的 `YY_SESSION`（HttpOnly、SameSite=Lax），并轮换 `XSRF-TOKEN`。后续请求须读取新的 CSRF Cookie。密码错误或账号不存在返回 401；正确凭据对应封禁账号或运营账号时返回 403。账号与来源 IP 分别按一分钟窗口限制最多 10 次登录请求（含成功及处理中请求），超限返回 429 和 `Retry-After: 60`。
+
+本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。当前仅交付会话签发，退出、当前用户查询及业务接口认证接入在后续 AUTH-03/AUTH-07 中完成。
+
 ## 后端 CI
 
 涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`。已有的 `HealthEndpointTest` 启动 Spring 上下文并检查总体健康状态，其中包含业务表检查。当前检查范围止于数据库就绪，活动发布和检索需单独验收。

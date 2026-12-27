@@ -1,6 +1,8 @@
 package org.yanyuan.volunteer.account.mapper;
 
 import java.util.UUID;
+import java.util.List;
+import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -26,5 +28,42 @@ public class AccountRepository {
                 INSERT INTO role_assignment (account_id, role, effective_at)
                 VALUES (?, 'PARTICIPANT', CURRENT_TIMESTAMP)
                 """, id);
+    }
+
+    public Optional<LoginAccount> findLoginAccount(String emailKey) {
+        var accounts = jdbc.query("""
+                SELECT id, password_hash, status
+                FROM account
+                WHERE email_key = ?
+                """, (rs, rowNum) -> new LoginAccount(
+                rs.getObject("id", UUID.class),
+                rs.getString("password_hash"),
+                rs.getString("status")), emailKey);
+        if (accounts.isEmpty()) {
+            return Optional.empty();
+        }
+
+        LoginAccount account = accounts.getFirst();
+        List<String> roles = jdbc.query("""
+                SELECT role
+                FROM role_assignment
+                WHERE account_id = ? AND status = 'ACTIVE'
+                ORDER BY role
+                """, (rs, rowNum) -> rs.getString("role"), account.accountId());
+        return Optional.of(account.withRoles(roles));
+    }
+
+    public record LoginAccount(
+            UUID accountId,
+            String passwordHash,
+            String accountStatus,
+            List<String> roles) {
+        public LoginAccount(UUID accountId, String passwordHash, String accountStatus) {
+            this(accountId, passwordHash, accountStatus, List.of());
+        }
+
+        public LoginAccount withRoles(List<String> roles) {
+            return new LoginAccount(accountId, passwordHash, accountStatus, List.copyOf(roles));
+        }
     }
 }

@@ -9,6 +9,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,15 +19,18 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.yanyuan.volunteer.account.dto.RegisterRequest;
+import org.yanyuan.volunteer.account.dto.LoginRequest;
 import org.yanyuan.volunteer.account.service.AuthService;
 
 @RestController
@@ -33,10 +39,18 @@ public class AuthController {
     private static final int MAX_ATTEMPTS_PER_MINUTE = 10;
     private final Cache<String, AtomicInteger> attempts = Caffeine.newBuilder()
             .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
+    private final Cache<String, AtomicInteger> loginAttempts = Caffeine.newBuilder()
+            .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
     private final AuthService auth;
+    private final boolean sessionCookieSecure;
+    private final CookieCsrfTokenRepository csrfTokens;
 
-    public AuthController(AuthService auth) {
+    public AuthController(AuthService auth,
+                          @Value("${app.session.cookie-secure:false}") boolean sessionCookieSecure,
+                          CookieCsrfTokenRepository csrfTokens) {
         this.auth = auth;
+        this.sessionCookieSecure = sessionCookieSecure;
+        this.csrfTokens = csrfTokens;
     }
 
     // AUTH-01 / UC-01
@@ -71,6 +85,53 @@ public class AuthController {
         return ResponseEntity.status(201).body(account.get());
     }
 
+    // AUTH-02 / UC-02
+    @Operation(operationId = "loginWithPassword", summary = "AUTH-02 密码登录",
+            description = "成功建立 YY_SESSION 会话。错误凭据不区分账号不存在和密码错误。",
+            tags = "账号与登录")
+    @ApiResponse(responseCode = "200", description = "登录成功，已建立会话",
+            content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = AuthService.SessionInfo.class)))
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST 请求格式错误",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "401", description = "INVALID_CREDENTIALS 凭据错误",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "403", description = "ACCOUNT_BANNED 或 ADMIN_ENTRY_REQUIRED",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "422", description = "FIELD_INVALID 字段校验失败",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_ATTEMPTS 登录失败过多",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
+    @PostMapping("/api/v1/auth/login")
+    public ResponseEntity<?> loginWithPassword(
+            @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        // 在验证凭据之前原子计数，账号与来源 IP 分别限流，包含正在处理的请求。
+        int ipAttempts = loginAttempts.get("ip:" + httpRequest.getRemoteAddr(), key -> new AtomicInteger())
+                .incrementAndGet();
+        if (ipAttempts > MAX_ATTEMPTS_PER_MINUTE) {
+            return tooManyLoginAttempts();
+        }
+        int accountAttempts = loginAttempts.get("account:" + request.accountName(), key -> new AtomicInteger())
+                .incrementAndGet();
+        if (accountAttempts > MAX_ATTEMPTS_PER_MINUTE) {
+            return tooManyLoginAttempts();
+        }
+
+        var result = auth.loginUser(request);
+        csrfTokens.saveToken(csrfTokens.generateToken(httpRequest), httpRequest, httpResponse);
+        ResponseCookie cookie = ResponseCookie.from("YY_SESSION", result.sessionToken())
+                .httpOnly(true)
+                .secure(sessionCookieSecure)
+                .sameSite("Lax")
+                .path("/")
+                .maxAge(Duration.between(java.time.Instant.now(), result.sessionInfo().expiresAt()))
+                .build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(result.sessionInfo());
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> invalidFields(MethodArgumentNotValidException exception) {
         var issues = exception.getBindingResult().getFieldErrors().stream()
@@ -87,11 +148,30 @@ public class AuthController {
         return ResponseEntity.badRequest().body(error("INVALID_REQUEST", "请求体格式错误", null));
     }
 
+    @ExceptionHandler(AuthService.LoginException.class)
+    ResponseEntity<ApiError> loginFailed(AuthService.LoginException exception) {
+        return switch (exception.code()) {
+            case "INVALID_CREDENTIALS" -> ResponseEntity.status(401)
+                    .body(error("INVALID_CREDENTIALS", "邮箱或密码错误", null));
+            case "ACCOUNT_BANNED" -> ResponseEntity.status(403)
+                    .body(error("ACCOUNT_BANNED", "账号已被封禁", null));
+            case "ADMIN_ENTRY_REQUIRED" -> ResponseEntity.status(403)
+                    .body(error("ADMIN_ENTRY_REQUIRED", "请使用运营者登录入口", null));
+            default -> ResponseEntity.internalServerError()
+                    .body(error("INTERNAL_ERROR", "登录失败，请稍后重试", null));
+        };
+    }
+
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ApiError> registrationFailed(Exception exception) {
-        var error = error("INTERNAL_ERROR", "注册失败，请稍后重试", null);
-        log.error("AUTH-01 failed, traceId={}, exception={}", error.traceId(), exception.getClass().getName());
+    ResponseEntity<ApiError> requestFailed(Exception exception) {
+        var error = error("INTERNAL_ERROR", "请求失败，请稍后重试", null);
+        log.error("AUTH request failed, traceId={}, exception={}", error.traceId(), exception.getClass().getName());
         return ResponseEntity.internalServerError().body(error);
+    }
+
+    private ResponseEntity<ApiError> tooManyLoginAttempts() {
+        return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, "60")
+                .body(error("TOO_MANY_ATTEMPTS", "登录失败次数过多，请稍后重试", null));
     }
 
     private static ApiError error(String code, String message, String field) {

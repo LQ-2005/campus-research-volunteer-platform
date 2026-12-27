@@ -8,6 +8,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.yanyuan.volunteer.account.dto.RegisterRequest;
+import org.yanyuan.volunteer.account.dto.LoginRequest;
 import org.yanyuan.volunteer.account.mapper.AccountRepository;
 
 @Service
@@ -15,11 +16,14 @@ public class AuthService {
     private final AccountRepository accounts;
     private final PasswordEncoder passwords;
     private final TransactionTemplate transactions;
+    private final SessionStore sessions;
 
-    public AuthService(AccountRepository accounts, PasswordEncoder passwords, TransactionTemplate transactions) {
+    public AuthService(AccountRepository accounts, PasswordEncoder passwords,
+                       TransactionTemplate transactions, SessionStore sessions) {
         this.accounts = accounts;
         this.passwords = passwords;
         this.transactions = transactions;
+        this.sessions = sessions;
     }
 
     public Optional<Me> register(RegisterRequest request) {
@@ -35,5 +39,52 @@ public class AuthService {
         });
     }
 
+    public LoginResult loginUser(LoginRequest request) {
+        var account = accounts.findLoginAccount(request.accountName());
+        if (account.isEmpty()) {
+            throw LoginException.invalidCredentials();
+        }
+
+        var credentials = account.get();
+        if (credentials.passwordHash() == null
+                || !passwords.matches(request.password(), credentials.passwordHash())) {
+            throw LoginException.invalidCredentials();
+        }
+        if ("BANNED".equals(credentials.accountStatus())) {
+            throw new LoginException("ACCOUNT_BANNED");
+        }
+        if (credentials.roles().contains("ADMIN")) {
+            throw new LoginException("ADMIN_ENTRY_REQUIRED");
+        }
+
+        var issued = sessions.issue(credentials.accountId(), credentials.roles(), credentials.accountStatus());
+        return new LoginResult(
+                issued.token(),
+                new SessionInfo(credentials.accountId(), credentials.roles(),
+                        credentials.accountStatus(), "USER", issued.expiresAt()));
+    }
+
     public record Me(UUID accountId, String accountStatus, List<String> roles, boolean profileCompleted) {}
+
+    public record SessionInfo(UUID accountId, List<String> roles, String accountStatus,
+                              String entry, java.time.Instant expiresAt) {}
+
+    public record LoginResult(String sessionToken, SessionInfo sessionInfo) {}
+
+    public static class LoginException extends RuntimeException {
+        private final String code;
+
+        public LoginException(String code) {
+            super(code);
+            this.code = code;
+        }
+
+        public String code() {
+            return code;
+        }
+
+        public static LoginException invalidCredentials() {
+            return new LoginException("INVALID_CREDENTIALS");
+        }
+    }
 }
