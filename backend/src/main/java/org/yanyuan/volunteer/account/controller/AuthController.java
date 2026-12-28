@@ -271,8 +271,8 @@ public class AuthController {
     }
 
     @ExceptionHandler(AuthService.LoginException.class)
-    ResponseEntity<ApiError> loginFailed(AuthService.LoginException exception) {
-        return switch (exception.code()) {
+    ResponseEntity<ApiError> loginFailed(AuthService.LoginException exception, HttpServletRequest request) {
+        ResponseEntity<ApiError> response = switch (exception.code()) {
             case "INVALID_CREDENTIALS" -> ResponseEntity.status(401)
                     .body(error("INVALID_CREDENTIALS", "邮箱或密码错误", null));
             case "ACCOUNT_BANNED" -> ResponseEntity.status(403)
@@ -282,6 +282,13 @@ public class AuthController {
             default -> ResponseEntity.internalServerError()
                     .body(error("INTERNAL_ERROR", "登录失败，请稍后重试", null));
         };
+        log.warn("Login failed, entry={}, failureCode={}, traceId={}",
+                loginEntry(request), response.getBody().code(), response.getBody().traceId());
+        return response;
+    }
+
+    private static String loginEntry(HttpServletRequest request) {
+        return "/api/v1/admin/auth/login".equals(request.getRequestURI()) ? "ADMIN" : "USER";
     }
 
     @ExceptionHandler(Exception.class)

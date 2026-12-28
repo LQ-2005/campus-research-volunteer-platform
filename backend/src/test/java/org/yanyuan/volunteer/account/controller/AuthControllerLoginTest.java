@@ -6,6 +6,10 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
@@ -13,6 +17,7 @@ import java.util.UUID;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -220,5 +225,49 @@ class AuthControllerLoginTest {
         }
         mvc.perform(login("expires@example.org", "192.0.2.20")).andExpect(status().isTooManyRequests());
         verify(auth, times(10)).loginUser(any());
+    }
+
+    @Test
+    void expectedLoginFailuresLogEntryCodeAndResponseTraceIdWithoutSecrets() throws Exception {
+        String email = "private.person@example.org";
+        String password = "SensitivePassword123!";
+        String sessionToken = "private-session-token";
+        String csrfToken = "private-csrf-token";
+        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginAsAdministrator(any())).thenThrow(new AuthService.LoginException("ADMIN_ENTRY_REQUIRED"));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(AuthController.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var userResponse = mvc.perform(login("/api/v1/auth/login", email, "192.0.2.40")
+                            .content("{\"accountName\":\"" + email + "\",\"password\":\"" + password + "\"}")
+                            .cookie(new Cookie("YY_SESSION", sessionToken), new Cookie("EXTRA", csrfToken)))
+                    .andExpect(status().isUnauthorized()).andReturn().getResponse();
+            var adminResponse = mvc.perform(login("/api/v1/admin/auth/login", email, "192.0.2.41")
+                            .content("{\"accountName\":\"" + email + "\",\"password\":\"" + password + "\"}")
+                            .cookie(new Cookie("YY_SESSION", sessionToken), new Cookie("EXTRA", csrfToken)))
+                    .andExpect(status().isForbidden()).andReturn().getResponse();
+
+            String userTraceId = JsonPath.read(userResponse.getContentAsString(), "$.traceId");
+            String adminTraceId = JsonPath.read(adminResponse.getContentAsString(), "$.traceId");
+            String logged = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
+                    .collect(java.util.stream.Collectors.joining("\n"));
+
+            org.junit.jupiter.api.Assertions.assertTrue(logged.contains("entry=USER"));
+            org.junit.jupiter.api.Assertions.assertTrue(logged.contains("failureCode=INVALID_CREDENTIALS"));
+            org.junit.jupiter.api.Assertions.assertTrue(logged.contains("traceId=" + userTraceId));
+            org.junit.jupiter.api.Assertions.assertTrue(logged.contains("entry=ADMIN"));
+            org.junit.jupiter.api.Assertions.assertTrue(logged.contains("failureCode=ADMIN_ENTRY_REQUIRED"));
+            org.junit.jupiter.api.Assertions.assertTrue(logged.contains("traceId=" + adminTraceId));
+            org.junit.jupiter.api.Assertions.assertFalse(logged.contains(email));
+            org.junit.jupiter.api.Assertions.assertFalse(logged.contains(password));
+            org.junit.jupiter.api.Assertions.assertFalse(logged.contains(sessionToken));
+            org.junit.jupiter.api.Assertions.assertFalse(logged.contains(csrfToken));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }
