@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import jakarta.servlet.http.Cookie;
@@ -33,7 +34,7 @@ class AuthControllerLoginTest {
         var handler = new CsrfTokenRequestAttributeHandler();
         handler.setCsrfRequestAttributeName(null);
         filter.setRequestHandler(handler);
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, true, tokens))
+        mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, true, tokens, "127.0.0.0/8", Duration.ofMinutes(15)))
                 .addFilters(filter).build();
     }
 
@@ -83,10 +84,10 @@ class AuthControllerLoginTest {
 
     @Test
     void accountLimitAppliesAcrossSourceIps() throws Exception {
-        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginUser(any())).thenThrow(new AuthService.LoginException("ACCOUNT_BANNED"));
         for (int i = 0; i < 10; i++) {
             mvc.perform(login("student@example.org", "10.0.0." + i))
-                    .andExpect(status().isUnauthorized()).andExpect(cookie().doesNotExist("YY_SESSION"));
+                    .andExpect(status().isForbidden()).andExpect(cookie().doesNotExist("YY_SESSION"));
         }
         mvc.perform(login("student@example.org", "10.0.0.11"))
                 .andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "60"));
@@ -95,10 +96,10 @@ class AuthControllerLoginTest {
 
     @Test
     void sourceIpLimitAppliesAcrossAccounts() throws Exception {
-        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginUser(any())).thenThrow(new AuthService.LoginException("ACCOUNT_BANNED"));
         for (int i = 0; i < 10; i++) {
             mvc.perform(login("student" + i + "@example.org", "127.0.0.1"))
-                    .andExpect(status().isUnauthorized());
+                    .andExpect(status().isForbidden());
         }
         mvc.perform(login("another@example.org", "127.0.0.1"))
                 .andExpect(status().isTooManyRequests());
@@ -115,11 +116,11 @@ class AuthControllerLoginTest {
 
     @Test
     void accountLimitIsSharedBetweenLoginEntries() throws Exception {
-        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
-        when(auth.loginAsAdministrator(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginUser(any())).thenThrow(new AuthService.LoginException("ACCOUNT_BANNED"));
+        when(auth.loginAsAdministrator(any())).thenThrow(new AuthService.LoginException("ACCOUNT_BANNED"));
         for (int i = 0; i < 10; i++) {
             String path = i % 2 == 0 ? "/api/v1/auth/login" : "/api/v1/admin/auth/login";
-            mvc.perform(login(path, "admin@example.org", "10.0.0." + i)).andExpect(status().isUnauthorized());
+            mvc.perform(login(path, "admin@example.org", "10.0.0." + i)).andExpect(status().isForbidden());
         }
         mvc.perform(login("/api/v1/admin/auth/login", "admin@example.org", "10.0.0.20"))
                 .andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "60"));
@@ -129,13 +130,95 @@ class AuthControllerLoginTest {
 
     @Test
     void adminEntryLimitsSourceIpAcrossAccounts() throws Exception {
-        when(auth.loginAsAdministrator(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginAsAdministrator(any())).thenThrow(new AuthService.LoginException("ACCOUNT_BANNED"));
         for (int i = 0; i < 10; i++) {
             mvc.perform(login("/api/v1/admin/auth/login", "admin" + i + "@example.org", "127.0.0.1"))
-                    .andExpect(status().isUnauthorized());
+                    .andExpect(status().isForbidden());
         }
         mvc.perform(login("/api/v1/admin/auth/login", "another@example.org", "127.0.0.1"))
                 .andExpect(status().isTooManyRequests()).andExpect(cookie().doesNotExist("YY_SESSION"));
         verify(auth, times(10)).loginAsAdministrator(any());
+    }
+
+    @Test
+    void successfulLoginDoesNotIncreaseFailureLockAndResetsConsecutiveFailures() throws Exception {
+        var failure = AuthService.LoginException.invalidCredentials();
+        var success = new AuthService.LoginResult("token", new AuthService.SessionInfo(
+                UUID.randomUUID(), List.of("PARTICIPANT"), "ACTIVE", "USER", Instant.now().plusSeconds(3600)));
+        when(auth.loginUser(any())).thenThrow(failure, failure, failure, failure)
+                .thenReturn(success).thenThrow(failure, failure, failure, failure, failure);
+        for (int i = 0; i < 4; i++) {
+            mvc.perform(login("student@example.org", "127.0.0." + i)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("student@example.org", "127.0.0.5"))
+                .andExpect(status().isOk()).andExpect(cookie().exists("YY_SESSION"));
+        for (int i = 0; i < 4; i++) {
+            mvc.perform(login("student@example.org", "127.0.0." + (i + 6))).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("student@example.org", "127.0.0.10")).andExpect(status().isUnauthorized());
+        mvc.perform(login("student@example.org", "127.0.0.11"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value("连续登录失败次数过多，请稍后重试"));
+        verify(auth, times(10)).loginUser(any());
+    }
+
+    @Test
+    void consecutiveFailuresLockAcrossBothEntriesButFrequencyLimitIsSeparate() throws Exception {
+        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        when(auth.loginAsAdministrator(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        for (int i = 0; i < 5; i++) {
+            String path = i % 2 == 0 ? "/api/v1/auth/login" : "/api/v1/admin/auth/login";
+            mvc.perform(login(path, "locked@example.org", "192.0.2." + i)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("/api/v1/admin/auth/login", "locked@example.org", "192.0.2.10"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value("连续登录失败次数过多，请稍后重试"));
+        verify(auth, times(3)).loginUser(any());
+        verify(auth, times(2)).loginAsAdministrator(any());
+    }
+
+    @Test
+    void forwardedIpIsUsedOnlyWhenImmediatePeerIsTrusted() throws Exception {
+        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        for (int i = 1; i <= 10; i++) {
+            mvc.perform(login("student" + i + "@example.org", "127.0.0.10")
+                            .header("X-Forwarded-For", "203.0.113.5"))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("other@example.org", "127.0.0.10").header("X-Forwarded-For", "203.0.113.5"))
+                .andExpect(status().isTooManyRequests());
+
+        mvc.perform(login("direct@example.org", "198.51.100.30").header("X-Forwarded-For", "203.0.113.5"))
+                .andExpect(status().isUnauthorized());
+        for (int i = 1; i <= 10; i++) {
+            mvc.perform(login("chain" + i + "@example.org", "127.0.0.1")
+                            .header("X-Forwarded-For", "203.0.113.9, 127.0.0.2"))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("chain-over@example.org", "127.0.0.1")
+                        .header("X-Forwarded-For", "203.0.113.9, 127.0.0.2"))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void lockExpiresAndAllowsAnotherLoginAttempt() throws Exception {
+        var tokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        var filter = new CsrfFilter(tokens);
+        var handler = new CsrfTokenRequestAttributeHandler();
+        handler.setCsrfRequestAttributeName(null);
+        filter.setRequestHandler(handler);
+        mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, true, tokens, "", Duration.ofMillis(10)))
+                .addFilters(filter).build();
+        when(auth.loginUser(any())).thenThrow(AuthService.LoginException.invalidCredentials());
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(login("expires@example.org", "192.0.2." + i)).andExpect(status().isUnauthorized());
+        }
+
+        Thread.sleep(20);
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(login("expires@example.org", "192.0.2." + (10 + i))).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(login("expires@example.org", "192.0.2.20")).andExpect(status().isTooManyRequests());
+        verify(auth, times(10)).loginUser(any());
     }
 }

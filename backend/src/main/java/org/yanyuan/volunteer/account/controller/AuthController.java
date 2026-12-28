@@ -2,6 +2,10 @@ package org.yanyuan.volunteer.account.controller;
 
 import java.time.Duration;
 import java.util.Comparator;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,20 +44,30 @@ import org.yanyuan.volunteer.account.service.AuthService;
 public class AuthController {
     private static final Logger log = LoggerFactory.getLogger(AuthController.class);
     private static final int MAX_ATTEMPTS_PER_MINUTE = 10;
+    private static final int MAX_CONSECUTIVE_FAILURES = 5;
     private final Cache<String, AtomicInteger> attempts = Caffeine.newBuilder()
             .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
     private final Cache<String, AtomicInteger> loginAttempts = Caffeine.newBuilder()
             .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
+    private final Cache<String, FailureWindow> loginFailures = Caffeine.newBuilder()
+            .maximumSize(10_000).expireAfterAccess(Duration.ofMinutes(15)).build();
     private final AuthService auth;
     private final boolean sessionCookieSecure;
     private final CookieCsrfTokenRepository csrfTokens;
+    private final List<String> trustedProxyCidrs;
+    private final Duration failureLockDuration;
 
     public AuthController(AuthService auth,
                           @Value("${app.session.cookie-secure:false}") boolean sessionCookieSecure,
-                          CookieCsrfTokenRepository csrfTokens) {
+                          CookieCsrfTokenRepository csrfTokens,
+                          @Value("${app.session.trusted-proxy-cidrs:}") String trustedProxyCidrs,
+                          @Value("${app.session.login-failure-lock:15m}") Duration failureLockDuration) {
         this.auth = auth;
         this.sessionCookieSecure = sessionCookieSecure;
         this.csrfTokens = csrfTokens;
+        this.trustedProxyCidrs = Arrays.stream(trustedProxyCidrs.split(","))
+                .map(String::trim).filter(value -> !value.isEmpty()).toList();
+        this.failureLockDuration = failureLockDuration;
     }
 
     // AUTH-01 / UC-01
@@ -140,29 +154,60 @@ public class AuthController {
     private ResponseEntity<?> login(LoginRequest request, HttpServletRequest httpRequest,
                                     HttpServletResponse httpResponse, Supplier<AuthService.LoginResult> authenticate) {
         // 在验证凭据之前原子计数，账号与来源 IP 分别限流，包含正在处理的请求。
-        int ipAttempts = loginAttempts.get("ip:" + httpRequest.getRemoteAddr(), key -> new AtomicInteger())
+        String clientIp = clientIp(httpRequest);
+        FailureWindow failureWindow = loginFailures.get(request.accountName(), key -> new FailureWindow());
+        synchronized (failureWindow) {
+            long now = System.nanoTime();
+            if (failureWindow.lockedUntilNanos > 0 && failureWindow.lockedUntilNanos <= now) {
+                failureWindow.failures = 0;
+                failureWindow.lockedUntilNanos = 0;
+            }
+            long remainingLockNanos = failureWindow.lockedUntilNanos - now;
+            if (remainingLockNanos > 0) {
+                return tooManyLoginAttempts("连续登录失败次数过多，请稍后重试", retryAfterSeconds(remainingLockNanos));
+            }
+        }
+
+        int ipAttempts = loginAttempts.get("ip:" + clientIp, key -> new AtomicInteger())
                 .incrementAndGet();
         if (ipAttempts > MAX_ATTEMPTS_PER_MINUTE) {
-            return tooManyLoginAttempts();
+            return tooManyLoginAttempts("登录请求过于频繁，请稍后重试");
         }
         int accountAttempts = loginAttempts.get("account:" + request.accountName(), key -> new AtomicInteger())
                 .incrementAndGet();
         if (accountAttempts > MAX_ATTEMPTS_PER_MINUTE) {
-            return tooManyLoginAttempts();
+            return tooManyLoginAttempts("登录请求过于频繁，请稍后重试");
         }
 
-        var result = authenticate.get();
-        csrfTokens.saveToken(csrfTokens.generateToken(httpRequest), httpRequest, httpResponse);
-        ResponseCookie cookie = ResponseCookie.from("YY_SESSION", result.sessionToken())
-                .httpOnly(true)
-                .secure(sessionCookieSecure)
-                .sameSite("Lax")
-                .path("/")
-                .maxAge(Duration.between(java.time.Instant.now(), result.sessionInfo().expiresAt()))
-                .build();
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(result.sessionInfo());
+        synchronized (failureWindow) {
+            long now = System.nanoTime();
+            if (failureWindow.lockedUntilNanos > 0 && failureWindow.lockedUntilNanos <= now) {
+                failureWindow.failures = 0;
+                failureWindow.lockedUntilNanos = 0;
+            }
+            long remainingLockNanos = failureWindow.lockedUntilNanos - now;
+            if (remainingLockNanos > 0) {
+                return tooManyLoginAttempts("连续登录失败次数过多，请稍后重试", retryAfterSeconds(remainingLockNanos));
+            }
+            try {
+                var result = authenticate.get();
+                failureWindow.failures = 0;
+                failureWindow.lockedUntilNanos = 0;
+                csrfTokens.saveToken(csrfTokens.generateToken(httpRequest), httpRequest, httpResponse);
+                ResponseCookie cookie = ResponseCookie.from("YY_SESSION", result.sessionToken())
+                        .httpOnly(true).secure(sessionCookieSecure).sameSite("Lax").path("/")
+                        .maxAge(Duration.between(java.time.Instant.now(), result.sessionInfo().expiresAt())).build();
+                return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookie.toString()).body(result.sessionInfo());
+            } catch (AuthService.LoginException exception) {
+                if ("INVALID_CREDENTIALS".equals(exception.code())) {
+                    failureWindow.failures++;
+                    if (failureWindow.failures >= MAX_CONSECUTIVE_FAILURES) {
+                        failureWindow.lockedUntilNanos = System.nanoTime() + failureLockDuration.toNanos();
+                    }
+                }
+                throw exception;
+            }
+        }
     }
 
     // AUTH-03 / UC-02
@@ -246,9 +291,60 @@ public class AuthController {
         return ResponseEntity.internalServerError().body(error);
     }
 
-    private ResponseEntity<ApiError> tooManyLoginAttempts() {
-        return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, "60")
-                .body(error("TOO_MANY_ATTEMPTS", "登录失败次数过多，请稍后重试", null));
+    private ResponseEntity<ApiError> tooManyLoginAttempts(String message) {
+        return tooManyLoginAttempts(message, 60);
+    }
+
+    private ResponseEntity<ApiError> tooManyLoginAttempts(String message, long retryAfterSeconds) {
+        return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds))
+                .body(error("TOO_MANY_ATTEMPTS", message, null));
+    }
+
+    private static long retryAfterSeconds(long remainingNanos) {
+        return Math.max(1, (remainingNanos + 999_999_999L) / 1_000_000_000L);
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        String remote = request.getRemoteAddr();
+        if (trustedProxyCidrs.stream().noneMatch(cidr -> contains(cidr, remote))) return remote;
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded == null || forwarded.isBlank()) return remote;
+        var chain = new ArrayDeque<>(Arrays.stream(forwarded.split(","))
+                .map(String::trim).filter(value -> !value.isEmpty()).toList());
+        chain.addLast(remote);
+        String candidate = remote;
+        while (!chain.isEmpty()) {
+            candidate = chain.removeLast();
+            if (!isTrustedProxy(candidate)) return candidate;
+        }
+        return candidate;
+    }
+
+    private boolean isTrustedProxy(String address) {
+        return trustedProxyCidrs.stream().anyMatch(cidr -> contains(cidr, address));
+    }
+
+    private static boolean contains(String cidr, String address) {
+        try {
+            String[] parts = cidr.split("/", 2);
+            byte[] network = InetAddress.getByName(parts[0]).getAddress();
+            byte[] target = InetAddress.getByName(address).getAddress();
+            if (network.length != target.length) return false;
+            int bits = parts.length == 1 ? network.length * 8 : Integer.parseInt(parts[1]);
+            if (bits < 0 || bits > network.length * 8) return false;
+            for (int i = 0; i < bits; i++) {
+                int mask = 1 << (7 - i % 8);
+                if ((network[i / 8] & mask) != (target[i / 8] & mask)) return false;
+            }
+            return true;
+        } catch (UnknownHostException | NumberFormatException exception) {
+            return false;
+        }
+    }
+
+    private static final class FailureWindow {
+        private int failures;
+        private long lockedUntilNanos;
     }
 
     private static ApiError error(String code, String message, String field) {
