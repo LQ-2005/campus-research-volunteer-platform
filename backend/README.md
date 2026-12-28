@@ -12,6 +12,14 @@ mvn -f backend/pom.xml spring-boot:run
 
 使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置同一个 `DB_PASSWORD`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
 
+## AUTH-04 GitHub 授权入口
+
+`GET /api/v1/auth/github/authorize` 默认关闭（v0.1 返回 `404 RESOURCE_NOT_FOUND`）。本地开发设置 `GITHUB_OAUTH_ENABLED=true`、`GITHUB_CLIENT_ID` 和 `GITHUB_REDIRECT_URI` 后启用；回调地址须与 GitHub OAuth App 配置一致，使用 HTTPS，本机 localhost/127.0.0.1 可用 HTTP。缺少或无效配置返回 `503 SERVICE_UNAVAILABLE`，邮箱登录仍可用。
+
+入口返回无响应体的 302，固定跳转 GitHub 授权地址，仅申请 `read:user user:email`。随机 state 和 PKCE 验证器保存在服务端临时会话中，5 分钟有效、一次性消费；重新发起授权会替换旧 state。浏览器通过 HttpOnly、SameSite=Lax 的 `YY_OAUTH_SESSION` Cookie 关联会话，HTTPS 部署设置 `SESSION_COOKIE_SECURE=true`。此 Cookie 不代表平台登录成功。临时会话仍为单实例内存，重启后失效。
+
+本次只交付授权发起；AUTH-05 回调、外部身份绑定与登录会话创建尚未实现。当前不需要 Client Secret；后续回调实现再通过服务端配置注入。自动化测试只访问本地应用并检查跳转地址，不需要真实 GitHub 凭据，也不向 GitHub 发请求。
+
 ## 查看迁移和就绪状态
 
 应用启动时，Flyway 从 `src/main/resources/db/migration` 加载 SQL。在另一个终端查看结果。
