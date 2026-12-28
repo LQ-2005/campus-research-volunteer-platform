@@ -24,6 +24,11 @@ import org.yanyuan.volunteer.account.service.GitHubOAuthService;
         "app.oauth.github.redirect-uri=http://localhost:8080/api/v1/auth/github/callback",
         "server.servlet.session.cookie.secure=true"})
 class GitHubOAuthControllerTest {
+    private static GitHubOAuthController controller(GitHubOAuthService oauth) {
+        return new GitHubOAuthController(oauth,
+                org.mockito.Mockito.mock(org.yanyuan.volunteer.account.service.GitHubCallbackService.class),
+                org.springframework.security.web.csrf.CookieCsrfTokenRepository.withHttpOnlyFalse(), true);
+    }
     private static final String PATH = "/api/v1/auth/github/authorize";
     @LocalServerPort int port;
 
@@ -61,7 +66,7 @@ class GitHubOAuthControllerTest {
 
     @Test
     void disabledFeatureReturns404WithoutCreatingSession() throws Exception {
-        var mvc = MockMvcBuilders.standaloneSetup(new GitHubOAuthController(
+        var mvc = MockMvcBuilders.standaloneSetup(controller(
                 new GitHubOAuthService(false, "", ""))).build();
         var result = mvc.perform(get(PATH)).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND")).andReturn();
@@ -71,7 +76,7 @@ class GitHubOAuthControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "not-a-uri", "http://external.example/callback", "https://user:secret@example.org/callback"})
     void invalidConfigurationReturns503WithoutCreatingSession(String redirectUri) throws Exception {
-        var mvc = MockMvcBuilders.standaloneSetup(new GitHubOAuthController(
+        var mvc = MockMvcBuilders.standaloneSetup(controller(
                 new GitHubOAuthService(true, "test-client", redirectUri))).build();
         var result = mvc.perform(get(PATH)).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
@@ -82,7 +87,7 @@ class GitHubOAuthControllerTest {
 
     @Test
     void missingClientIdReturns503() throws Exception {
-        var mvc = MockMvcBuilders.standaloneSetup(new GitHubOAuthController(
+        var mvc = MockMvcBuilders.standaloneSetup(controller(
                 new GitHubOAuthService(true, "", "http://localhost/callback"))).build();
         mvc.perform(get(PATH)).andExpect(status().isServiceUnavailable());
     }

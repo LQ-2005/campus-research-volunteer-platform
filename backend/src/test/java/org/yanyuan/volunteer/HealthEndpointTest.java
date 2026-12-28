@@ -45,4 +45,20 @@ class HealthEndpointTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value("DOWN"));
     }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenOAuthTableIsMissing() throws Exception {
+        jdbc.execute("DROP TABLE oauth_identity");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV4MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '4'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
 }

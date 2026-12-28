@@ -25,6 +25,7 @@ app:
     github:
       enabled: ${GITHUB_OAUTH_ENABLED:false}
       client-id: ${GITHUB_CLIENT_ID:}
+      client-secret: ${GITHUB_CLIENT_SECRET:}
       redirect-uri: ${GITHUB_REDIRECT_URI:}
   session:
     # 本地 HTTP 调试使用 false，生产环境应设为 true。

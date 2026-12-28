@@ -18,7 +18,11 @@ mvn -f backend/pom.xml spring-boot:run
 
 入口返回无响应体的 302，固定跳转 GitHub 授权地址，仅申请 `read:user user:email`。随机 state 和 PKCE 验证器保存在服务端临时会话中，5 分钟有效、一次性消费；重新发起授权会替换旧 state。浏览器通过 HttpOnly、SameSite=Lax 的 `YY_OAUTH_SESSION` Cookie 关联会话，HTTPS 部署设置 `SESSION_COOKIE_SECURE=true`。此 Cookie 不代表平台登录成功。临时会话仍为单实例内存，重启后失效。
 
-本次只交付授权发起；AUTH-05 回调、外部身份绑定与登录会话创建尚未实现。当前不需要 Client Secret；后续回调实现再通过服务端配置注入。自动化测试只访问本地应用并检查跳转地址，不需要真实 GitHub 凭据，也不向 GitHub 发请求。
+`GET /api/v1/auth/github/callback` 已接入 AUTH-05。服务端另需设置 `GITHUB_CLIENT_SECRET`；回调消费 state 后携带 PKCE 验证器交换授权码，再读取 GitHub 用户 ID。两次外部请求共享 10 秒期限。取消、错误/过期/重放 state 或无效身份返回 `401 OAUTH_FAILED`，超时返回 `504 OAUTH_TIMEOUT`，外部服务或配置不可用返回 503；失败可继续使用邮箱登录。
+
+V4 按 C23 新建 `oauth_identity`，仅有效的 `(provider, subject)` 唯一。首次 GitHub 登录在同一事务内创建账号、PARTICIPANT 角色和绑定；后续按 GitHub 用户 ID 命中原账号。外部邮箱不会合并到已有邮箱账号，也不会写为本地邮箱登录凭据。已封禁账号、运营角色或已撤销绑定通过此公开入口登录时失败。成功提交后签发 `YY_SESSION`、轮换 CSRF 并 302 返回 `/`，令牌不写入 URL 或响应体。
+
+自动化测试使用本地 HTTP stub，不访问 GitHub；覆盖 PKCE、身份唯一性、并发首次登录、事务回滚、失败与超时。真实 GitHub 联调需配置 OAuth App，回调地址须指向后端回调路径。当前授权和登录会话均在单实例内存中，测试结果不代表多实例部署可用。
 
 ## 查看迁移和就绪状态
 
@@ -30,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1、V2、V3 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1/V2 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。`HealthEndpointTest` 覆盖正常就绪，以及 V2 失败记录或缺少角色表时返回 503。
+V1～V4 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1/V2/V4 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
