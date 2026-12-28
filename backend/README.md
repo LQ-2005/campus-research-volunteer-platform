@@ -22,7 +22,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1 成功时，历史表中版本 1 的 `success` 为 `t`，并能看到 `account`、`opportunity`、`schedule`。就绪端点检查应用是否接收请求、数据库连接、V1 成功记录及这三张表是否存在。全部正常时返回 HTTP 200 和 `UP`。应用运行中如缺表或缺少 V1 成功记录，就绪端点返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1、V2、V3 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1/V2 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。`HealthEndpointTest` 覆盖正常就绪，以及 V2 失败记录或缺少角色表时返回 503。
 
 ## Swagger UI 接口调试
 
@@ -89,9 +89,13 @@ V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：�
 
 升级不会改写已有活动的状态或修剪历史数据。如已有超额容量、过长标题、重复时段等不符合新约束的数据，迁移事务会回滚；应备份并核对这些记录后再重试，不要修改已执行的 V1/V2。`OpportunityMigrationTest` 使用独立随机 schema，覆盖空库、V2 升级、约束拒绝及迁移失败回滚，测试结束清理自己的 schema。
 
+## 自动化测试
+
+`RegisterEndpointTest` 通过 MockMvc 调用真实注册路由，覆盖成功及唯一 PARTICIPANT 角色、规范化邮箱冲突、弱密码字段错误、CSRF 缺失或错误和失败后数据库无额外写入。集成测试使用事务回滚。
+
 ## 后端 CI
 
-涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`。已有的 `HealthEndpointTest` 启动 Spring 上下文并检查总体健康状态，其中包含业务表检查。当前检查范围止于数据库就绪，活动发布和检索需单独验收。
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、就绪检查及迁移约束测试。活动发布和检索需单独验收。
 
 ## 项目结构
 

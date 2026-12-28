@@ -19,9 +19,12 @@ public class OpportunitySchemaHealthIndicator extends AbstractHealthIndicator {
         Boolean ready = jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM flyway_schema_history WHERE version = '1' AND success
+                ) AND EXISTS (
+                    SELECT 1 FROM flyway_schema_history WHERE version = '2' AND success
                 ) AND to_regclass('account') IS NOT NULL
                   AND to_regclass('opportunity') IS NOT NULL
                   AND to_regclass('schedule') IS NOT NULL
+                  AND to_regclass('role_assignment') IS NOT NULL
                 """, Boolean.class);
         if (Boolean.TRUE.equals(ready)) {
             builder.up();
