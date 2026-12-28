@@ -83,6 +83,12 @@ Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OP
 
 当前档案功能尚未落库，`profileCompleted=false`；注册昵称尚未持久化，暂省略 OpenAPI 非必填的 `displayName`，不拿邮箱或真实姓名替代。后续档案功能需接入完整度计算，昵称需先明确持久化设计。本轮无数据库迁移。
 
+## V3 活动与时段约束（#79）
+
+V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
+
+升级不会改写已有活动的状态或修剪历史数据。如已有超额容量、过长标题、重复时段等不符合新约束的数据，迁移事务会回滚；应备份并核对这些记录后再重试，不要修改已执行的 V1/V2。`OpportunityMigrationTest` 使用独立随机 schema，覆盖空库、V2 升级、约束拒绝及迁移失败回滚，测试结束清理自己的 schema。
+
 ## 后端 CI
 
 涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`。已有的 `HealthEndpointTest` 启动 Spring 上下文并检查总体健康状态，其中包含业务表检查。当前检查范围止于数据库就绪，活动发布和检索需单独验收。
