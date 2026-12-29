@@ -1,0 +1,43 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/campus
+    username: campus
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    fail-on-missing-locations: true
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  paths-to-match: /api/v1/**
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+    disable-swagger-default-url: true
+    csrf:
+      enabled: true
+
+app:
+  session:
+    # 本地 HTTP 调试使用 false，生产环境应设为 true。
+    cookie-secure: ${SESSION_COOKIE_SECURE:false}
+    # 仅信任这里配置的 Nginx/代理网段提供的 X-Forwarded-For。
+    trusted-proxy-cidrs: ${TRUSTED_PROXY_CIDRS:}
+    # 连续凭据错误触发账号锁定的时长。
+    login-failure-lock: ${LOGIN_FAILURE_LOCK:15m}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,opportunitySchema
+  endpoints:
+    web:
+      exposure:
+        include: health

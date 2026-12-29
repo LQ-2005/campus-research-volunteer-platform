@@ -1,1 +1,11 @@
 backend/target/
+.env
+.env.*
+!.env.example
+
+# IntelliJ IDEA 添加IDEA中的文件
+**/.idea/
+**/*.iml
+
+# Local generated documents
+/output/

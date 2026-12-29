@@ -1,13 +1,101 @@
 # 后端启动与健康检查
 
-需要 Java 21 和 Maven 3.6.3 或以上版本。在 `backend` 目录执行：
+在仓库根目录打开 PowerShell 7，使用 Java 21、Maven 和 Docker Compose。先用 `mvn -version` 确认 Maven 正在使用的 Java 版本。
 
-```bash
-mvn test
-mvn spring-boot:run
+本地 PostgreSQL 和 Spring Boot 共用环境变量 `DB_PASSWORD`。首次初始化时自行设置密码。已有数据卷请使用原数据库密码，修改环境变量不会重置卷中的密码。在同一个终端执行以下命令。
+
+```powershell
+$env:DB_PASSWORD = Read-Host 'PostgreSQL password' -MaskInput
+docker compose up -d --wait postgres
+mvn -f backend/pom.xml spring-boot:run
 ```
 
-启动后访问 `http://localhost:8080/actuator/health`，正常响应为 `{"status":"UP"}`。此接口目前仅检查应用进程，尚未接入 PostgreSQL、Flyway 或其他外部服务。
+使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置同一个 `DB_PASSWORD`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
+
+## 查看迁移和就绪状态
+
+应用启动时，Flyway 从 `src/main/resources/db/migration` 加载 SQL。在另一个终端查看结果。
+
+```powershell
+Invoke-RestMethod http://localhost:8080/actuator/health/readiness
+docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank"
+docker exec campus-postgres psql -U campus -d campus -c "\dt"
+```
+
+V1、V2、V3 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1/V2 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。`HealthEndpointTest` 覆盖正常就绪，以及 V2 失败记录或缺少角色表时返回 503。
+
+## Swagger UI 接口调试
+
+启动后打开 `http://localhost:8080/swagger-ui/index.html`。页面展示已实现的 `/api/v1/**` 接口，JSON 文档位于 `/v3/api-docs`。完整设计契约仍以 `docs/design/openapi.yaml` 为准。
+
+展开「AUTH-01 邮箱注册」，点击「Try it out」，填写邮箱和密码，再点击「Execute」。打开页面会下发 `XSRF-TOKEN` Cookie，Swagger UI 自动将它放入 `X-XSRF-TOKEN` 请求头。重复使用邮箱会返回 409。请求会真实写入当前连接的数据库，请使用开发环境账号。
+
+若遇到 CSRF 403，刷新页面取得 Cookie 后重试。部署时可设置 `API_DOCS_ENABLED=false` 同时关闭 UI 和文档端点。当前使用 Springdoc 2.8.14，与 Spring Boot 3.5.x 的兼容范围及 CSRF 配置参见 [Springdoc 官方说明](https://springdoc.org/v2/faq.html)。
+
+## AUTH-01 邮箱注册
+
+V2 按数据字典 C01、C02 更新 `account` 并创建 `role_assignment`。V1 只有用户名和单个角色，无法据此推断登录邮箱和密码。若 V1 已有账号，迁移会停止并保留原数据，需先确定存量账号映射方案。
+
+在 PowerShell 7 中先向注册路径发送 OPTIONS 获取 CSRF Cookie，再用同一会话提交 JSON。
+
+```powershell
+$registerUrl = [uri]'http://localhost:8080/api/v1/auth/register'
+Invoke-WebRequest -Method Options -Uri $registerUrl -SessionVariable registrationSession | Out-Null
+$token = $registrationSession.Cookies.GetCookies($registerUrl)['XSRF-TOKEN'].Value
+$body = @{
+    accountName = 'student@example.org'
+    password = Read-Host '输入注册密码' -MaskInput
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSession -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType 'application/json' -Body $body
+```
+
+邮箱去除首尾空白、转小写后须为 4 至 32 个字符。密码至少 8 个字符且包含字母和数字。可选的 `displayName` 暂不保存，避免将昵称写入报名用的档案姓名。成功响应为 201，账号状态为 `ACTIVE`，仅具备 `PARTICIPANT` 角色，`profileCompleted=false`。注册不会建立登录会话。
+
+重复邮箱返回 409，字段错误返回 422，缺失或错误的 CSRF 令牌返回 403。单实例对同一邮箱每分钟允许 10 次通过字段校验的注册请求，超限返回 429。
+
+## AUTH-02 密码登录
+
+`POST /api/v1/auth/login` 接收字符串字段 `accountName`、`password`。可在 Swagger 中用已注册账号调试；直接请求时先向同一路径发 OPTIONS 获取 `XSRF-TOKEN`，再通过 `X-XSRF-TOKEN` 请求头提交。
+
+成功返回 200 和账号、角色、入口及过期时间，设置有效期 12 小时的 `YY_SESSION`（HttpOnly、SameSite=Lax），并轮换 `XSRF-TOKEN`。后续请求须读取新的 CSRF Cookie。密码错误或账号不存在返回 401；正确凭据对应封禁账号或运营账号时返回 403。账号与来源 IP 分别按一分钟窗口限制最多 10 次登录请求（含成功及处理中请求），超限返回 429 和 `Retry-After: 60`。
+
+本地 HTTP 调试默认 `SESSION_COOKIE_SECURE=false`，HTTPS 部署须设置为 `true`。本轮会话和限流保存在单实例内存，重启即清空，不适用于多实例共享登录。业务接口的权限校验随各自功能接入。
+
+## AUTH-06 运营者独立入口登录
+
+`POST /api/v1/admin/auth/login` 接收与普通登录相同的 `accountName`、`password`，仅允许具备已生效且未撤销的 `ADMIN` 角色的账号。成功返回 `entry: "ADMIN"`，签发 `YY_SESSION` 并轮换 CSRF 令牌；之后可使用现有 `/api/v1/me` 和 `/api/v1/auth/logout`。
+
+普通账号进入管理入口、运营账号进入普通入口均返回 `403 ADMIN_ENTRY_REQUIRED`。凭据错误返回 401，封禁返回 403；失败不签发会话。入口由服务端路由确定，请求体里的 `entry` 不改变入口。两种登录共享账号/IP 每分钟 10 次的请求频率限制，也共享连续 5 次凭据错误后的账号锁定；成功登录会清除连续失败计数，锁定默认持续 15 分钟，可通过 `LOGIN_FAILURE_LOCK` 调整。部署在反向代理后时，用 `TRUSTED_PROXY_CIDRS` 配置可信代理网段（CIDR，多个网段逗号分隔）；应用仅在直接连接方属于该网段时解析 `X-Forwarded-For`。同时应限制应用端口只允许可信代理访问，避免客户端绕过代理。
+
+Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OPTIONS 获取 CSRF Cookie，再带 `X-XSRF-TOKEN` 提交。缺失或错误的 CSRF 令牌返回 403。本次不创建默认运营账号、不添加授予角色接口；需使用已配置有效 ADMIN 角色的账号。集成测试中的运营角色仅在回滚事务内创建。本功能无数据库迁移，不包含运营业务接口的权限实现。
+
+## AUTH-03 退出登录
+
+`POST /api/v1/auth/logout` 无请求体，携带当前 `YY_SESSION` Cookie 和 `X-XSRF-TOKEN` 请求头。成功撤销当前会话，清除登录 Cookie（`Path=/`、`Max-Age=0`），轮换 `XSRF-TOKEN`，返回无响应体的 204。同一账号的其他会话不受影响。
+
+未携带登录 Cookie、会话已失效或重复退出时也返回 204；但仍需通过 CSRF 校验，令牌缺失或错误返回 403。首次请求可先向退出路径发 OPTIONS 获取 CSRF Cookie，重复退出时使用上次响应中的新令牌。Swagger 中可在登录后直接调用退出接口。本功能沿用内存会话，不涉及数据库迁移。
+
+## AUTH-07 查询当前用户
+
+登录后携带 `YY_SESSION` 调用 `GET /api/v1/me`，返回当前账号 ID、有效角色、账号状态及邮箱验证和通知开关。每次查询从数据库读取最新状态，不使用登录时的角色快照；客户端传入的账号 ID 不参与身份判定。响应设置 `Cache-Control: no-store`。GET 不需要 CSRF 请求头，但会提供 CSRF Cookie 供后续写请求使用。
+
+未登录、未知/过期/已退出会话返回 `401 UNAUTHENTICATED`。账号被删除或封禁也返回 401，并撤销本次会话。此查询不能代替后续各业务接口的权限校验。
+
+当前档案功能尚未落库，`profileCompleted=false`；注册昵称尚未持久化，暂省略 OpenAPI 非必填的 `displayName`，不拿邮箱或真实姓名替代。后续档案功能需接入完整度计算，昵称需先明确持久化设计。本轮无数据库迁移。
+
+## V3 活动与时段约束（#79）
+
+V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
+
+升级不会改写已有活动的状态或修剪历史数据。如已有超额容量、过长标题、重复时段等不符合新约束的数据，迁移事务会回滚；应备份并核对这些记录后再重试，不要修改已执行的 V1/V2。`OpportunityMigrationTest` 使用独立随机 schema，覆盖空库、V2 升级、约束拒绝及迁移失败回滚，测试结束清理自己的 schema。
+
+## 自动化测试
+
+`RegisterEndpointTest` 通过 MockMvc 调用真实注册路由，覆盖成功及唯一 PARTICIPANT 角色、规范化邮箱冲突、弱密码字段错误、CSRF 缺失或错误和失败后数据库无额外写入。集成测试使用事务回滚。
+
+## 后端 CI
+
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、就绪检查及迁移约束测试。活动发布和检索需单独验收。
 
 ## 项目结构
 
@@ -24,6 +112,4 @@ mvn spring-boot:run
 | `governance` | 平台治理与导出 |
 | `audit` | 隐私授权与审计 |
 
-各业务模块预留 `controller`、`service`、`mapper` 和 `entity` 目录，分别用于接口、业务处理、数据访问和业务实体。跨模块调用通过公开能力协作，数据写入职责以概要架构设计为准。当前目录为占位，尚未实现业务接口或数据库访问。
-
-`src/main/resources/db/migration` 为后续 Flyway 迁移脚本预留。数据访问方案仍需在 Spring Data JPA 与 MyBatis-Plus 之间确定，因此目前未添加持久化、数据库驱动、Flyway 或 Spring Security 依赖，也没有配置数据库连接或认证。相关能力将在实现对应功能时接入。
+各业务模块预留 `controller`、`service`、`mapper` 和 `entity` 目录，分别用于接口、业务处理、数据访问和业务实体。当前使用 Spring JDBC 访问 PostgreSQL。跨模块调用通过公开能力协作，数据写入职责以概要架构设计为准。
