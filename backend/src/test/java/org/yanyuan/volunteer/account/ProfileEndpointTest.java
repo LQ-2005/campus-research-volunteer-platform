@@ -2,6 +2,7 @@ package org.yanyuan.volunteer.account;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -17,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.dto.LoginRequest;
 import org.yanyuan.volunteer.account.dto.RegisterRequest;
@@ -113,6 +115,17 @@ class ProfileEndpointTest {
                 .andExpect(jsonPath("$.profileCompleted").value(expected));
     }
 
+    private Cookie csrf() throws Exception {
+        return mvc.perform(options(PATH)).andExpect(status().isOk())
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+    }
+
+    private MockHttpServletRequestBuilder update(String body) throws Exception {
+        Cookie token = csrf();
+        return put(PATH).cookie(session, token).header("X-XSRF-TOKEN", token.getValue())
+                .contentType("application/json").content(body);
+    }
+
     @Test
     void rechecksRolesAndRevokesBannedSession() throws Exception {
         jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ?", id);
@@ -125,7 +138,7 @@ class ProfileEndpointTest {
 
     @Test
     void savesAndReadsBackProfileAndReplacesCollections() throws Exception {
-        mvc.perform(put(PATH).cookie(session).contentType("application/json").content("""
+        mvc.perform(update("""
                 {
                   "basic": {"studentNo":" S02 ","name":"Student","phone":"13000000001",
                     "className":"A","grade":"2026","major":"SE"},
@@ -147,13 +160,13 @@ class ProfileEndpointTest {
                 .andExpect(jsonPath("$.basic.phone").value("13000000001"))
                 .andExpect(jsonPath("$.profileCompleted").value(true));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM profile WHERE account_id = ?", Integer.class, id));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM profile_tag WHERE account_id = ?", Integer.class, id));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM profile_tag WHERE account_id = ?", Integer.class, id));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM availability WHERE account_id = ?", Integer.class, id));
     }
 
     @Test
     void invalidProfileDoesNotWritePartialData() throws Exception {
-        mvc.perform(put(PATH).cookie(session).contentType("application/json").content("""
+        mvc.perform(update("""
                 {"basic":{"studentNo":"S02","name":"Student","phone":"13000000001",
                   "className":"A","grade":"2026","major":"SE"},
                  "interests":[],"skills":[],"availability":[
