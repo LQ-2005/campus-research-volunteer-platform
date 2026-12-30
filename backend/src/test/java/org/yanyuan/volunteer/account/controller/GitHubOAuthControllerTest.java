@@ -47,7 +47,7 @@ class GitHubOAuthControllerTest {
             assertEquals("test-client", parameters.getFirst("client_id"));
             assertEquals("http://localhost:8080/api/v1/auth/github/callback",
                     URLDecoder.decode(parameters.getFirst("redirect_uri"), StandardCharsets.UTF_8));
-            assertEquals("read:user user:email", URLDecoder.decode(parameters.getFirst("scope"), StandardCharsets.UTF_8));
+            assertEquals(java.util.List.of(""), parameters.get("scope"));
             assertEquals("S256", parameters.getFirst("code_challenge_method"));
             assertNotEquals("attacker-state", parameters.getFirst("state"));
             assertFalse(parameters.containsKey("client_secret"));

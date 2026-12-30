@@ -16,7 +16,7 @@ mvn -f backend/pom.xml spring-boot:run
 
 `GET /api/v1/auth/github/authorize` 默认关闭（v0.1 返回 `404 RESOURCE_NOT_FOUND`）。本地开发设置 `GITHUB_OAUTH_ENABLED=true`、`GITHUB_CLIENT_ID` 和 `GITHUB_REDIRECT_URI` 后启用；回调地址须与 GitHub OAuth App 配置一致，使用 HTTPS，本机 localhost/127.0.0.1 可用 HTTP。缺少或无效配置返回 `503 SERVICE_UNAVAILABLE`，邮箱登录仍可用。
 
-入口返回无响应体的 302，固定跳转 GitHub 授权地址，仅申请 `read:user user:email`。随机 state 和 PKCE 验证器保存在服务端临时会话中，5 分钟有效、一次性消费；重新发起授权会替换旧 state。浏览器通过 HttpOnly、SameSite=Lax 的 `YY_OAUTH_SESSION` Cookie 关联会话，HTTPS 部署设置 `SESSION_COOKIE_SECURE=true`。此 Cookie 不代表平台登录成功。临时会话仍为单实例内存，重启后失效。
+入口返回无响应体的 302，固定跳转 GitHub 授权地址，显式发送空 `scope`，只使用公开的 GitHub 用户 ID，不申请额外的个人资料或邮箱权限。随机 state 和 PKCE 验证器保存在服务端临时会话中，5 分钟有效、一次性消费；重新发起授权会替换旧 state。浏览器通过 HttpOnly、SameSite=Lax 的 `YY_OAUTH_SESSION` Cookie 关联会话，HTTPS 部署设置 `SESSION_COOKIE_SECURE=true`。此 Cookie 不代表平台登录成功。临时会话仍为单实例内存，重启后失效。
 
 `GET /api/v1/auth/github/callback` 已接入 AUTH-05。服务端另需设置 `GITHUB_CLIENT_SECRET`；回调消费 state 后携带 PKCE 验证器交换授权码，再读取 GitHub 用户 ID。两次外部请求共享 10 秒期限。取消、错误/过期/重放 state 或无效身份返回 `401 OAUTH_FAILED`，超时返回 `504 OAUTH_TIMEOUT`，外部服务或配置不可用返回 503；失败可继续使用邮箱登录。
 
@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V4 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1/V2/V4 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V4 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V4 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -77,7 +77,7 @@ Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSessio
 
 `POST /api/v1/admin/auth/login` 接收与普通登录相同的 `accountName`、`password`，仅允许具备已生效且未撤销的 `ADMIN` 角色的账号。成功返回 `entry: "ADMIN"`，签发 `YY_SESSION` 并轮换 CSRF 令牌；之后可使用现有 `/api/v1/me` 和 `/api/v1/auth/logout`。
 
-普通账号进入管理入口、运营账号进入普通入口均返回 `403 ADMIN_ENTRY_REQUIRED`。凭据错误返回 401，封禁返回 403；失败不签发会话。入口由服务端路由确定，请求体里的 `entry` 不改变入口。两种登录共享账号/IP 每分钟 10 次的请求频率限制，也共享连续 5 次凭据错误后的账号锁定；成功登录会清除连续失败计数，锁定默认持续 15 分钟，可通过 `LOGIN_FAILURE_LOCK` 调整。部署在反向代理后时，用 `TRUSTED_PROXY_CIDRS` 配置可信代理网段（CIDR，多个网段逗号分隔）；应用仅在直接连接方属于该网段时解析 `X-Forwarded-For`。同时应限制应用端口只允许可信代理访问，避免客户端绕过代理。
+普通账号进入管理入口、运营账号进入普通入口均返回 `403 ADMIN_ENTRY_REQUIRED`。凭据错误返回 401，封禁返回 403；失败不签发会话。入口由服务端路由确定，请求体里的 `entry` 不改变入口。两种登录共享账号/IP 每分钟 10 次的请求频率限制，也共享连续 5 次凭据错误后的账号锁定；成功登录会清除连续失败计数，锁定默认持续 15 分钟，可通过 `LOGIN_FAILURE_LOCK` 调整。失败记录的空闲过期时间取 15 分钟和配置锁定期中较长者。部署在反向代理后时，用 `TRUSTED_PROXY_CIDRS` 配置可信代理网段（CIDR，多个网段逗号分隔）；应用仅在直接连接方属于该网段时解析 `X-Forwarded-For`。同时应限制应用端口只允许可信代理访问，避免客户端绕过代理。
 
 Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OPTIONS 获取 CSRF Cookie，再带 `X-XSRF-TOKEN` 提交。缺失或错误的 CSRF 令牌返回 403。本次不创建默认运营账号、不添加授予角色接口；需使用已配置有效 ADMIN 角色的账号。集成测试中的运营角色仅在回滚事务内创建。本功能无数据库迁移，不包含运营业务接口的权限实现。
 

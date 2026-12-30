@@ -53,11 +53,11 @@ public class GitHubOAuthService {
         URI location = UriComponentsBuilder.fromUriString("https://github.com/login/oauth/authorize")
                 .queryParam("client_id", "{clientId}")
                 .queryParam("redirect_uri", "{redirectUri}")
-                .queryParam("scope", "{scope}")
+                .queryParam("scope", "")
                 .queryParam("state", state)
                 .queryParam("code_challenge", challenge(verifier))
                 .queryParam("code_challenge_method", "S256")
-                .encode().buildAndExpand(clientId, redirectUri, "read:user user:email").toUri();
+                .encode().buildAndExpand(clientId, redirectUri).toUri();
         synchronized (session) {
             // 同一浏览器重新发起授权时，旧 state 立即失效。
             session.setAttribute(PENDING, new Pending(state, verifier, clock.instant().plus(LIFETIME)));

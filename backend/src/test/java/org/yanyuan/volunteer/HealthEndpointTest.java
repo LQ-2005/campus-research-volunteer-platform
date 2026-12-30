@@ -29,6 +29,13 @@ class HealthEndpointTest {
     }
 
     @Test
+    void readinessIsUpWhenV1ThroughV4MigrationsAreSuccessful() throws Exception {
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
     @Transactional
     void readinessIsDownWhenRoleTableIsMissing() throws Exception {
         jdbc.execute("DROP TABLE role_assignment");
@@ -60,5 +67,14 @@ class HealthEndpointTest {
         jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '4'");
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV3MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '3'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value("DOWN"));
     }
 }
