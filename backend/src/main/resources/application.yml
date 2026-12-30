@@ -21,6 +21,8 @@ springdoc:
       enabled: true
 
 app:
+  profile:
+    phone-key: ${PROFILE_PHONE_KEY:}
   oauth:
     github:
       enabled: ${GITHUB_OAUTH_ENABLED:false}

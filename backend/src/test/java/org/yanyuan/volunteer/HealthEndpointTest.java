@@ -29,7 +29,7 @@ class HealthEndpointTest {
     }
 
     @Test
-    void readinessIsUpWhenV1ThroughV4MigrationsAreSuccessful() throws Exception {
+    void readinessIsUpWhenV1ThroughV5MigrationsAreSuccessful() throws Exception {
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
@@ -65,6 +65,14 @@ class HealthEndpointTest {
     @Transactional
     void readinessIsDownWhenV4MigrationIsNotRecorded() throws Exception {
         jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '4'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV5MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '5'");
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isServiceUnavailable());
     }

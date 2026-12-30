@@ -250,7 +250,7 @@ public class AuthController {
     }
 
     @Operation(operationId = "getCurrentUser", summary = "AUTH-07 查询当前用户",
-            description = "通过 YY_SESSION 查询当前账号和有效角色。当前档案未实现，profileCompleted 为 false，displayName 暂不返回。",
+            description = "通过 YY_SESSION 查询当前账号和有效角色。返回档案完整度，已设置昵称时返回 displayName。",
             tags = "账号与登录")
     @ApiResponse(responseCode = "200", description = "当前用户",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = AuthService.CurrentUser.class)))

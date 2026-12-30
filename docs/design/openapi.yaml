@@ -267,14 +267,16 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
         '200':
-          description: 档案内容
+          description: 仅返回本人档案，未建档时基础字段为空字符串，数组为空，profileCompleted 为 false
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Profile'
         '401':
           $ref: '#/components/responses/Unauthorized'
-      x-error-codes: []
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-error-codes: [FORBIDDEN]
     put:
       tags: [档案与偏好]
       operationId: updateMyProfile
@@ -295,6 +297,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -307,7 +311,7 @@ paths:
                 $ref: '#/components/schemas/Profile'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-      x-error-codes: [FIELD_INVALID, TIME_RANGE_INVALID]
+      x-error-codes: [FIELD_INVALID, TIME_RANGE_INVALID, FORBIDDEN, TOO_MANY_ATTEMPTS]
 
   /me/organizer-application:
     get:
@@ -2407,6 +2411,8 @@ components:
           minLength: 8
         displayName:
           type: string
+          maxLength: 100
+          description: 可选昵称，空白视为未设置
 
     LoginRequest:
       type: object
@@ -2528,7 +2534,7 @@ components:
             $ref: '#/components/schemas/AvailabilityWindow'
         profileCompleted:
           type: boolean
-          description: 由服务端按档案内容计算，客户端不得提交或改写
+          description: 由服务端计算，基础六项齐全且至少有一个可参与时段时为 true，兴趣和技能可为空，客户端不得提交或改写
 
     OrganizerApplicationCreateRequest:
       type: object

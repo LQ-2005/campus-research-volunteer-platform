@@ -17,6 +17,7 @@
 | 字段 | 类型 | 可空 | 默认值 | 键与引用 |
 | --- | --- | --- | --- | --- |
 | `id` | `uuid` | 否 | — | PK |
+| `display_name` | `varchar(100)` | 是 | — | — |
 | `email_key` | `varchar(254)` | 是 | — | — |
 | `password_hash` | `varchar(255)` | 是 | — | — |
 | `notification_email_enc` | `bytea` | 是 | — | — |
@@ -25,7 +26,7 @@
 | `status` | `varchar(16)` | 否 | `ACTIVE` | — |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
-email_key 非空唯一；status ACTIVE/BANNED；邮箱登录需密码摘要，邮件验证需邮箱；邮箱标准化由服务处理。 notification_email_enc 保存验证通过的通知地址，与登录标识分开。通知地址变更时须重新验证，验证成功前不向新地址投递业务邮件。
+display_name 为可选注册昵称，空白视为未设置，不以邮箱或真实姓名回填。email_key 非空唯一；status ACTIVE/BANNED；邮箱登录需密码摘要，邮件验证需邮箱；邮箱标准化由服务处理。 notification_email_enc 保存验证通过的通知地址，与登录标识分开。通知地址变更时须重新验证，验证成功前不向新地址投递业务邮件。
 
 ### C02　`role_assignment`
 

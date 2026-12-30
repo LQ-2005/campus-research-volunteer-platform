@@ -23,10 +23,14 @@ public record RegisterRequest(
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         @Schema(description = "至少 8 位，包含字母和数字", format = "password", example = "Example12345")
         String password,
-        @Schema(description = "可选显示名，当前版本接收但暂不保存")
+        @Size(max = 100, message = "昵称最多 100 个字符")
+        @Schema(description = "可选昵称，空白视为未设置")
         String displayName) {
 
     public RegisterRequest {
+        if (displayName != null) {
+            displayName = displayName.isBlank() ? null : displayName.strip();
+        }
         if (accountName != null) {
             accountName = accountName.strip().toLowerCase(Locale.ROOT);
         }

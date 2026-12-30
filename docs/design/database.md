@@ -22,7 +22,7 @@
 
 | 分析类 | 表 | 关系、关键字段与约束 |
 | --- | --- | --- |
-| C01 用户账号 | `account` | 规范化邮箱 `email_key?` 非空时唯一。记录 `password_hash?`、`email_verified_at?`、`mail_enabled`、`status`（ACTIVE / BANNED）。邮箱登录须有密码摘要，GitHub 登录可无本地密码。 |
+| C01 用户账号 | `account` | 规范化邮箱 `email_key?` 非空时唯一。记录 `display_name?`（可选注册昵称）、`password_hash?`、`email_verified_at?`、`mail_enabled`、`status`（ACTIVE / BANNED）。邮箱登录须有密码摘要，GitHub 登录可无本地密码。 |
 | C02 角色与资格 | `role_assignment` | 主键 `(account_id → account, role)`。记录授予状态及生效时间。普通账号具有参与者能力，组织者资格须经审核，运营账号独立。授予与收回历史见 C21。 |
 | C03 参与者档案 | `profile` | 主键 `account_id → account`，每个账号至多一份。保存姓名、学号、班级、年级、专业及必要联系字段。完整度按必填项计算。 |
 | C04 可参与时段 | `availability` | `account_id → profile`，记录起止时间和可用标记。替换时锁定账号，同一档案的时段不得重叠，相邻允许。 |

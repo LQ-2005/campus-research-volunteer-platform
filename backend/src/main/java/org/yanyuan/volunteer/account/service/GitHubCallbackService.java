@@ -38,7 +38,7 @@ public class GitHubCallbackService {
                 if (identities.hasRevokedBinding(subject)) throw OAuthCallbackException.failed();
                 accountId = UUID.randomUUID();
                 // 外部邮箱不作为本地登录凭据，不凭同名邮箱自动合并账号。
-                accounts.insertAccount(accountId, null, null);
+                accounts.insertAccount(accountId, null, null, null);
                 accounts.assignParticipant(accountId);
                 identities.bind(accountId, subject);
             }

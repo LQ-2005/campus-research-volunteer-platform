@@ -15,12 +15,12 @@ public class AccountRepository {
         this.jdbc = jdbc;
     }
 
-    public boolean insertAccount(UUID id, String emailKey, String passwordHash) {
+    public boolean insertAccount(UUID id, String emailKey, String passwordHash, String displayName) {
         // 由唯一约束裁决并发请求，只有邮箱冲突才视为重复注册。
         return jdbc.update("""
-                INSERT INTO account (id, email_key, password_hash) VALUES (?, ?, ?)
+                INSERT INTO account (id, email_key, password_hash, display_name) VALUES (?, ?, ?, ?)
                 ON CONFLICT (email_key) DO NOTHING
-                """, id, emailKey, passwordHash) == 1;
+                """, id, emailKey, passwordHash, displayName) == 1;
     }
 
     public void assignParticipant(UUID id) {
@@ -57,22 +57,32 @@ public class AccountRepository {
     public Optional<CurrentAccount> findCurrentAccount(UUID accountId) {
         // 一个查询快照读取账号与有效角色，不使用会话中缓存的角色。
         return jdbc.query("""
-                SELECT a.id, a.status, a.email_verified_at IS NOT NULL AS email_verified,
+                SELECT a.id, a.display_name, a.status, a.email_verified_at IS NOT NULL AS email_verified,
                        a.mail_enabled,
+                       EXISTS (
+                           SELECT 1 FROM profile p WHERE p.account_id = a.id
+                             AND p.student_no ~ '[^[:space:]]' AND p.name ~ '[^[:space:]]'
+                             -- 12 字节 IV 和 16 字节认证标签之外还应有手机号内容。
+                             AND octet_length(p.phone_cipher) > 28 AND p.class_name ~ '[^[:space:]]'
+                             AND p.grade ~ '[^[:space:]]' AND p.major ~ '[^[:space:]]'
+                             AND EXISTS (SELECT 1 FROM availability w
+                                         WHERE w.account_id = a.id AND w.available)
+                       ) AS profile_completed,
                        ARRAY(SELECT r.role FROM role_assignment r
                              WHERE r.account_id = a.id AND r.status = 'ACTIVE'
                                AND r.effective_at <= CURRENT_TIMESTAMP
                              ORDER BY r.role) AS roles
                 FROM account a WHERE a.id = ?
                 """, (rs, rowNum) -> new CurrentAccount(
-                rs.getObject("id", UUID.class), rs.getString("status"),
+                rs.getObject("id", UUID.class), rs.getString("display_name"), rs.getString("status"),
                 List.of((String[]) rs.getArray("roles").getArray()),
-                rs.getBoolean("email_verified"), rs.getBoolean("mail_enabled")), accountId)
+                rs.getBoolean("email_verified"), rs.getBoolean("mail_enabled"),
+                rs.getBoolean("profile_completed")), accountId)
                 .stream().findFirst();
     }
 
-    public record CurrentAccount(UUID accountId, String accountStatus, List<String> roles,
-                                 boolean emailVerified, boolean mailNotificationEnabled) {}
+    public record CurrentAccount(UUID accountId, String displayName, String accountStatus, List<String> roles,
+                                 boolean emailVerified, boolean mailNotificationEnabled, boolean profileCompleted) {}
 
     public record LoginAccount(
             UUID accountId,

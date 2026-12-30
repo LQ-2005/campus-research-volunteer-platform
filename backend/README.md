@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V4 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V4 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V5 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V5 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -61,7 +61,7 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSession -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType 'application/json' -Body $body
 ```
 
-邮箱去除首尾空白、转小写后须为 4 至 32 个字符。密码至少 8 个字符且包含字母和数字。可选的 `displayName` 暂不保存，避免将昵称写入报名用的档案姓名。成功响应为 201，账号状态为 `ACTIVE`，仅具备 `PARTICIPANT` 角色，`profileCompleted=false`。注册不会建立登录会话。
+邮箱去除首尾空白、转小写后须为 4 至 32 个字符。密码至少 8 个字符且包含字母和数字。可选昵称 `displayName` 去除两端空白后最多 100 个字符，空白视为未设置。V5 将它存入 `account.display_name`，与报名用的档案姓名分开。成功响应为 201，账号状态为 `ACTIVE`，仅具备 `PARTICIPANT` 角色，`profileCompleted=false`。注册不会建立登录会话。
 
 重复邮箱返回 409，字段错误返回 422，缺失或错误的 CSRF 令牌返回 403。单实例对同一邮箱每分钟允许 10 次通过字段校验的注册请求，超限返回 429。
 
@@ -93,7 +93,27 @@ Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OP
 
 未登录、未知/过期/已退出会话返回 `401 UNAUTHENTICATED`。账号被删除或封禁也返回 401，并撤销本次会话。此查询不能代替后续各业务接口的权限校验。
 
-当前档案功能尚未落库，`profileCompleted=false`；注册昵称尚未持久化，暂省略 OpenAPI 非必填的 `displayName`，不拿邮箱或真实姓名替代。后续档案功能需接入完整度计算，昵称需先明确持久化设计。本轮无数据库迁移。
+已设置注册昵称时返回 `displayName`，未设置时省略，不以邮箱或档案姓名代替。`profileCompleted` 与 PROF-01 使用同一规则。
+
+## PROF-01 读取个人档案
+
+参与者及具备参与者能力的组织者携带 `YY_SESSION` 请求 `GET /api/v1/me/profile`。只读取会话本人，查询参数不能指定其他账号。响应禁止缓存。无有效会话或账号已封禁返回 401，缺少角色权限返回 403。
+
+V5 按数据字典新增 `profile`、`profile_tag` 和 `availability`。未建档时返回 200 和以下空结构，读取不会创建记录。
+
+```json
+{
+  "basic": {"studentNo":"","name":"","phone":"","className":"","grade":"","major":""},
+  "interests": [],
+  "skills": [],
+  "availability": [],
+  "profileCompleted": false
+}
+```
+
+基础信息六项均有值且至少有一个 `available=true` 时段时，完整度为 true。兴趣和技能可以为空。返回全部时段，按开始时间升序排列。档案保存由 PROF-02 提供。
+
+读取已加密手机号需由服务端注入 `PROFILE_PHONE_KEY`（32 字节随机密钥的 Base64 编码）。`phone_cipher` 采用 AES-256-GCM，依次存放 12 字节随机 IV、密文和 16 字节认证标签，附加认证数据为账号 UUID 的小写标准字符串（UTF-8）。无手机号时无需密钥。已有密文但密钥缺失或认证失败时返回通用 500。
 
 ## V3 活动与时段约束（#79）
 

@@ -31,7 +31,7 @@ public class AuthService {
         String hash = passwords.encode(request.password());
         UUID id = UUID.randomUUID();
         return transactions.execute(status -> {
-            if (!accounts.insertAccount(id, request.accountName(), hash)) {
+            if (!accounts.insertAccount(id, request.accountName(), hash, request.displayName())) {
                 return Optional.empty();
             }
             accounts.assignParticipant(id);
@@ -84,9 +84,9 @@ public class AuthService {
             throw new UnauthenticatedException();
         }
         var current = account.get();
-        // 当前尚未交付档案持久化；昵称无数据来源，不以邮箱或真实姓名替代。
-        return new CurrentUser(current.accountId(), null, current.roles(), current.accountStatus(),
-                false, current.emailVerified(), current.mailNotificationEnabled());
+        // 不以邮箱或档案真实姓名替代昵称。
+        return new CurrentUser(current.accountId(), current.displayName(), current.roles(), current.accountStatus(),
+                current.profileCompleted(), current.emailVerified(), current.mailNotificationEnabled());
     }
 
     public record CurrentUser(UUID accountId,
