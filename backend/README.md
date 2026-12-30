@@ -115,6 +115,14 @@ V5 按数据字典新增 `profile`、`profile_tag` 和 `availability`。未建�
 
 读取已加密手机号需由服务端注入 `PROFILE_PHONE_KEY`（32 字节随机密钥的 Base64 编码）。`phone_cipher` 采用 AES-256-GCM，依次存放 12 字节随机 IV、密文和 16 字节认证标签，附加认证数据为账号 UUID 的小写标准字符串（UTF-8）。无手机号时无需密钥。已有密文但密钥缺失或认证失败时返回通用 500。
 
+## PREF-01 设置邮件通知开关（REQ-13、UC-14）
+
+登录后向 `PUT /api/v1/me/notification-preferences` 发送 `{"mailEnabled":true}` 开启邮件通知，传 `false` 关闭。携带 `YY_SESSION`、登录后最新的 `XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头。成功返回 200，可通过 `GET /api/v1/me` 的 `mailNotificationEnabled` 读回。
+
+只有已验证通知邮箱的账号才能开启，否则返回 `422 EMAIL_NOT_VERIFIED` 并保留原设置。关闭无需验证。可选字段 `mailAddress` 仅校验格式，本接口只更新本人的 `account.mail_enabled`，不修改通知地址或验证状态。响应示例为 `{"mailEnabled":true,"mailAddress":null,"emailVerified":true}`。更换地址需走 PREF-02/03。
+
+缺失或错误的 CSRF 令牌返回 403。通过 CSRF 校验但没有有效会话返回 401。缺少开关或邮箱格式无效返回 `422 FIELD_INVALID`。每个账号每分钟最多保存 60 次，超限返回 429。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。

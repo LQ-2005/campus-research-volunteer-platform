@@ -54,6 +54,17 @@ public class AccountRepository {
         return Optional.of(account.withRoles(roles));
     }
 
+    public Optional<Boolean> lockEmailVerification(UUID accountId) {
+        return jdbc.query("""
+                SELECT email_verified_at IS NOT NULL AS verified
+                FROM account WHERE id = ? AND status = 'ACTIVE' FOR UPDATE
+                """, (rs, row) -> rs.getBoolean("verified"), accountId).stream().findFirst();
+    }
+
+    public void setMailEnabled(UUID accountId, boolean enabled) {
+        jdbc.update("UPDATE account SET mail_enabled = ? WHERE id = ?", enabled, accountId);
+    }
+
     public Optional<CurrentAccount> findCurrentAccount(UUID accountId) {
         // 一个查询快照读取账号与有效角色，不使用会话中缓存的角色。
         return jdbc.query("""
