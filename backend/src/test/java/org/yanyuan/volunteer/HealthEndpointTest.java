@@ -29,10 +29,26 @@ class HealthEndpointTest {
     }
 
     @Test
-    void readinessIsUpWhenV1ThroughV5MigrationsAreSuccessful() throws Exception {
+    void readinessIsUpWhenV1ThroughV6MigrationsAreSuccessful() throws Exception {
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenOrganizerRequestTableIsMissing() throws Exception {
+        jdbc.execute("DROP TABLE organizer_request");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV6MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '6'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
     }
 
     @Test

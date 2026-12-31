@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V5 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V5 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V6 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V6 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -123,6 +123,22 @@ V5 按数据字典新增 `profile`、`profile_tag` 和 `availability`。未建�
 
 缺失或错误的 CSRF 令牌返回 403。通过 CSRF 校验但没有有效会话返回 401。缺少开关或邮箱格式无效返回 `422 FIELD_INVALID`。每个账号每分钟最多保存 60 次，超限返回 429。
 
+## ROLE-01 提交组织者资格申请（REQ-06、UC-27）
+
+参与者登录后向 `POST /api/v1/me/organizer-application` 发送以下 JSON。携带 `YY_SESSION`、登录后最新的 `XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头。
+
+```json
+{"statement":"希望组织校园志愿服务活动，已有两次活动协调经验。"}
+```
+
+成功返回 `201`，包含 `applicationId`、会话本人的 `accountId`、`status`（`PENDING`）、去除首尾空白的 `statement` 和 `submittedAt`。审核结论及时间均为 `null`。提交申请不会授予组织者角色。
+
+V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号只有一条待审申请。重复或并发提交时仅首次写入成功，其余返回 `409 STATE_CONFLICT`。驳回后可以重新提交，历史记录保留。已具备组织者资格的参与者再次申请也返回 409。
+
+- 申请说明必填，不能全为空白，最多 500 个字符。字段校验失败返回 `422 FIELD_INVALID`，JSON 类型错误返回 `400 INVALID_REQUEST`。
+- CSRF 令牌缺失或错误返回 403。通过 CSRF 校验后，无有效会话返回 401，缺少参与者角色或具有运营角色返回 `403 FORBIDDEN`。
+- 单实例按账号限流，每分钟最多 60 次，超限返回 `429 TOO_MANY_ATTEMPTS` 和 `Retry-After: 60`。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
@@ -130,6 +146,8 @@ V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：�
 升级不会改写已有活动的状态或修剪历史数据。如已有超额容量、过长标题、重复时段等不符合新约束的数据，迁移事务会回滚；应备份并核对这些记录后再重试，不要修改已执行的 V1/V2。`OpportunityMigrationTest` 使用独立随机 schema，覆盖空库、V2 升级、约束拒绝及迁移失败回滚，测试结束清理自己的 schema。
 
 ## 自动化测试
+
+`OrganizerApplicationControllerTest` 覆盖 ROLE-01 的会话、权限、CSRF、字段校验和响应。连接测试用 PostgreSQL 后，在仓库根目录执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerApplicationControllerTest,OrganizerApplicationEndpointTest,HealthEndpointTest" test`，验证真实写入、重复提交、并发冲突、驳回后重提和 V6 就绪检查。并发用例使用独立连接，测试结束仅清理本次创建的账号和相关数据。
 
 `RegisterEndpointTest` 通过 MockMvc 调用真实注册路由，覆盖成功及唯一 PARTICIPANT 角色、规范化邮箱冲突、弱密码字段错误、CSRF 缺失或错误和失败后数据库无额外写入。集成测试使用事务回滚。
 
