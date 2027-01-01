@@ -184,6 +184,24 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerDecisionEndpointTest,HealthEndpointTest" test`，验证并发审核、权限、通知、结论回读、审计失败回滚及 V7 就绪检查。
 
+## TPL-01 获取活动类型模板（REQ-02、UC-17、UC-18）
+
+携带有效的 `YY_SESSION` 调用 `GET /api/v1/opportunity-templates/{type}`，例如 `GET /api/v1/opportunity-templates/RESEARCH`。所有已登录账号均可读取，无需 CSRF 请求头。查询仅返回默认模板，不创建活动、不保存模板实例，也不授予发布权限。
+
+| type | 主要字段 | requiresConsentNotice |
+| --- | --- | --- |
+| `RESEARCH` | 活动基础字段，另需知情同意说明 `consentNotice`、数据用途 `dataUsage`、保密要求 `confidentiality` | true |
+| `VOLUNTEER` | 名称、描述、报名截止时间、活动时段、名额和报名确认模式必填 | false |
+| `SURVEY` | 名称、截止时间、目标人群和外部问卷链接必填，不提供线下报名控件 | false |
+
+成功返回 `200`。顶层 `type` 标识所选类型，`candidatePoolDefault=false`、`applicationModeDefault="REVIEW"`，问卷不使用这两项报名设置。每个 `fields` 元素包含 `key`、`label`、`dataType`、`required`、`visibleToOrganizer` 和 `options`。确认模式可选 `DIRECT` 或 `REVIEW`，非枚举字段选项为空数组。当前字段均为组织者可见的发布配置，不代表参与者授权披露个人信息。
+
+`dataType` 是展示提示。发布时 `schedules` 仍为包含开始、结束时间的时段数组，`schedules.location` 与 `schedules.durationMinutes` 对应各时段的可选属性。`disclosureFields` 为字符串数组，问卷 `audience` 为目标人群对象，面向全体时需同时确认 `confirmAllAudience=true`。
+
+会话无效或账号被封禁返回 `401 UNAUTHENTICATED`。按 TC-API-TPL-001，非法类型（含小写）返回 `422 FIELD_INVALID` 且 `field=type`。OpenAPI 列出的 `404 RESOURCE_NOT_FOUND` 用于类型合法但模板不存在的情况。当前三种类型均有默认模板。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=TemplateControllerTest,TemplateEndpointTest" test` 验证模板、默认值、会话与异常响应。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
