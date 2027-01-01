@@ -17,8 +17,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.yanyuan.volunteer.account.dto.PageOfOrganizerApplications;
 import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.account.service.QualificationAccess;
+import org.yanyuan.volunteer.audit.service.AuditService;
 import org.yanyuan.volunteer.governance.controller.OrganizerReviewController;
+import org.yanyuan.volunteer.governance.mapper.DecisionRepository;
 import org.yanyuan.volunteer.governance.service.OrganizerReviewService;
+import org.yanyuan.volunteer.notification.service.OrganizerNotificationService;
 
 @WebMvcTest(OrganizerReviewController.class)
 @Import(OrganizerReviewService.class)
@@ -28,6 +31,9 @@ class OrganizerReviewControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean AuthService auth;
     @MockitoBean QualificationAccess qualifications;
+    @MockitoBean DecisionRepository decisions;
+    @MockitoBean AuditService audit;
+    @MockitoBean OrganizerNotificationService notifications;
 
     @Test
     void defaultsReturnEmptyPageWithoutCsrf() throws Exception {

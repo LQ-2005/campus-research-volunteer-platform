@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V6 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V6 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V7 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V7 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -143,7 +143,7 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 
 携带 `YY_SESSION` 调用 `GET /api/v1/me/organizer-application`，无需请求体或 CSRF 请求头。服务端只按会话账号查询，按提交时间取最近一次申请。已取得组织者资格且保留参与者角色的用户仍可查询。
 
-成功返回 `200` 和与 ROLE-01 相同结构的申请对象，响应禁止缓存。驳回后重新提交时返回新申请。待审时 `reviewedAt` 为 `null`，已审核时返回实际审核时间。当前 V6 申请表没有审核结论字段，接入审核处置记录前 `reviewConclusion` 返回 `null`。
+成功返回 `200` 和与 ROLE-01 相同结构的申请对象，响应禁止缓存。驳回后重新提交时返回新申请。待审时 `reviewedAt` 为 `null`，已审核时返回实际审核时间。`reviewConclusion` 从关联处置记录读取，待审或无处置记录时为 `null`。
 
 无申请返回 `404 RESOURCE_NOT_FOUND`，会话无效返回 `401 UNAUTHENTICATED`，缺少参与者角色或具有运营角色返回 `403 FORBIDDEN`。运行 ROLE-01 的专项测试命令可同时验证查询权限、账号隔离、审核时间和重新申请后的查询结果。
 
@@ -157,11 +157,32 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 | `page` | 从 1 开始，默认 1。 |
 | `size` | 每页 1～20 条，默认 20。 |
 
-成功返回 `200`，包含 `items`、`page`、`size`、`total` 和 `totalPages`。先按状态筛选，再按提交时间倒序分页，时间相同时按申请 ID 倒序。超过末页时返回空数组并保留筛选后的总数。每项字段与 ROLE-02 一致，审核处置记录接入前 `reviewConclusion` 为 `null`。响应禁止缓存。
+成功返回 `200`，包含 `items`、`page`、`size`、`total` 和 `totalPages`。先按状态筛选，再按提交时间倒序分页，时间相同时按申请 ID 倒序。超过末页时返回空数组并保留筛选后的总数。每项字段与 ROLE-02 一致，已审核的结论按本页申请 ID 批量查询。响应禁止缓存。
 
 会话无效或账号已封禁返回 `401 UNAUTHENTICATED`，普通入口会话或已失去运营权限返回 `403 FORBIDDEN`。状态非法或分页越界返回 `422 FIELD_INVALID`，分页类型错误返回 `400 INVALID_REQUEST`。
 
 在测试用 PostgreSQL 上执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerReviewControllerTest,OrganizerReviewEndpointTest" test` 可验证权限、筛选、分页及同一提交时间下的排序。
+
+## ROLE-04 运营者审核组织者资格申请（REQ-06、REQ-21、UC-27）
+
+从 ROLE-03 获取申请 ID，使用运营入口登录后的 `YY_SESSION` 和最新的 `XSRF-TOKEN` Cookie，请求头 `X-XSRF-TOKEN` 使用相同令牌。向 `POST /api/v1/admin/organizer-applications/{applicationId}/decision` 发送以下任一 JSON 请求体。
+
+```json
+{"decision":"APPROVE"}
+```
+
+```json
+{"decision":"REJECT","reason":"请补充活动组织经验"}
+```
+
+成功返回 `200` 和更新后的申请。批准后状态为 `APPROVED`，保留参与者角色，新增或恢复组织者角色。申请人用原会话刷新 AUTH-07 即可查看。驳回后状态为 `REJECTED`，写入一条站内通知，允许重新申请。审核说明最多 500 个字符，去除首尾空白后作为 `reviewConclusion` 返回。批准未填说明时使用“审核通过”，驳回必须填写原因。
+
+- 无有效会话返回 401，非运营入口或无运营权限返回 `403 FORBIDDEN`，CSRF 校验失败返回 403。禁止审核本人申请（`422 SELF_ACTION_NOT_ALLOWED`）。
+- 请求格式错误返回 400，字段非法返回 `422 FIELD_INVALID`，申请不存在返回 `404 RESOURCE_NOT_FOUND`，重复或并发审核仅第一次成功，后续返回 `409 STATE_CONFLICT`。单实例每名运营者每分钟最多 60 次，超限返回 429 和 `Retry-After: 60`。
+- V7 新增 C21 处置、C16 审计和 C17 站内通知表。按账号 ID 顺序加锁后复核权限和申请归属。申请、角色、处置、成功审计及驳回通知同事务提交。越权拒绝在回滚后独立审计。资格申请通过 `decision.request_id` 关联，审计通过 `decision_id` 关联处置。
+- `decision.report_id` 和 `audit_event.application_id` 保留可空，待对应举报表、活动报名表建立后补外键。当前仅写入驳回站内通知，通知中心和邮件投递属于后续版本。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerDecisionEndpointTest,HealthEndpointTest" test`，验证并发审核、权限、通知、结论回读、审计失败回滚及 V7 就绪检查。
 
 ## V3 活动与时段约束（#79）
 

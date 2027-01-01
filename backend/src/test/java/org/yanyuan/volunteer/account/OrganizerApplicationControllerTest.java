@@ -19,9 +19,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.yanyuan.volunteer.account.controller.OrganizerApplicationController;
 import org.yanyuan.volunteer.account.dto.OrganizerApplication;
+import org.yanyuan.volunteer.account.mapper.AccountRepository;
 import org.yanyuan.volunteer.account.mapper.OrganizerRequestRepository;
 import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.account.service.OrganizerQualificationService;
+import org.yanyuan.volunteer.account.service.ReviewConclusions;
 
 @WebMvcTest(OrganizerApplicationController.class)
 @Import({RegistrationConfig.class, OrganizerQualificationService.class})
@@ -33,6 +35,8 @@ class OrganizerApplicationControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean AuthService auth;
     @MockitoBean OrganizerRequestRepository requests;
+    @MockitoBean AccountRepository accounts;
+    @MockitoBean ReviewConclusions conclusions;
     private Cookie csrf;
 
     @BeforeEach
@@ -40,6 +44,7 @@ class OrganizerApplicationControllerTest {
         csrf = mvc.perform(options(PATH)).andExpect(cookie().exists("XSRF-TOKEN"))
                 .andReturn().getResponse().getCookie("XSRF-TOKEN");
         roles("PARTICIPANT");
+        when(conclusions.attach(anyList())).thenAnswer(call -> call.getArgument(0));
     }
 
     private void roles(String... roles) {

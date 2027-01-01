@@ -23,6 +23,23 @@ public class AccountRepository {
                 """, id, emailKey, passwordHash, displayName) == 1;
     }
 
+    public void lockAccounts(UUID operator, UUID applicant) {
+        jdbc.queryForList("SELECT id FROM account WHERE id IN (?, ?) ORDER BY id FOR UPDATE",
+                UUID.class, operator, applicant);
+        jdbc.queryForList("""
+                SELECT account_id FROM role_assignment WHERE account_id IN (?, ?)
+                ORDER BY account_id, role FOR UPDATE
+                """, UUID.class, operator, applicant);
+    }
+
+    public void grantOrganizer(UUID applicant) {
+        jdbc.update("""
+                INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ORGANIZER', now())
+                ON CONFLICT (account_id, role) DO UPDATE SET status = 'ACTIVE', effective_at = now()
+                WHERE role_assignment.status = 'REVOKED'
+                """, applicant);
+    }
+
     public void assignParticipant(UUID id) {
         jdbc.update("""
                 INSERT INTO role_assignment (account_id, role, effective_at)

@@ -12,7 +12,6 @@ import org.yanyuan.volunteer.account.dto.OrganizerApplication;
 public class OrganizerRequestRepository {
     private static final RowMapper<OrganizerApplication> APPLICATION = (rs, row) -> {
         var reviewedAt = rs.getTimestamp("reviewed_at");
-        // C05 不保存审核结论，待审核模块提供处置记录后再读取。
         return new OrganizerApplication(
                 rs.getObject("id", UUID.class), rs.getObject("applicant_id", UUID.class),
                 rs.getString("status"), rs.getString("description"), null,
@@ -23,6 +22,19 @@ public class OrganizerRequestRepository {
 
     public OrganizerRequestRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public Optional<UUID> applicant(UUID requestId) {
+        return jdbc.queryForList("SELECT applicant_id FROM organizer_request WHERE id = ?", UUID.class, requestId)
+                .stream().findFirst();
+    }
+
+    public Optional<OrganizerApplication> decide(UUID requestId, UUID applicant, boolean approve) {
+        return jdbc.query("""
+                UPDATE organizer_request SET status = ?, reviewed_at = now()
+                WHERE id = ? AND applicant_id = ? AND status = 'PENDING'
+                RETURNING id, applicant_id, status, description, submitted_at, reviewed_at
+                """, APPLICATION, approve ? "APPROVED" : "REJECTED", requestId, applicant).stream().findFirst();
     }
 
     public long count(String status) {

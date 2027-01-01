@@ -54,6 +54,24 @@ class OpportunityMigrationTest {
     }
 
     @Test
+    void upgradeToV7PreservesPendingApplicationAndIsRepeatable() {
+        flyway("6").migrate();
+        addOwner();
+        UUID request = UUID.randomUUID();
+        jdbc.update("INSERT INTO organizer_request(id, applicant_id, description) VALUES (?, ?, '历史申请')",
+                request, owner);
+        var upgrade = flyway("7");
+        assertEquals(1, upgrade.migrate().migrationsExecuted);
+        upgrade.validate();
+        assertEquals(0, upgrade.migrate().migrationsExecuted);
+        assertEquals("历史申请", jdbc.queryForObject("""
+                SELECT description FROM organizer_request
+                WHERE id = ? AND applicant_id = ? AND status = 'PENDING'
+                """, String.class, request, owner));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM decision", Integer.class));
+    }
+
+    @Test
     void freshDatabaseEnforcesKindCapacityAndTitle() {
         flyway("3").migrate();
         addOwner();

@@ -1,0 +1,27 @@
+package org.yanyuan.volunteer.audit.service;
+
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.yanyuan.volunteer.audit.mapper.AuditRepository;
+
+@Service
+public class AuditService {
+    private final AuditRepository events;
+
+    public AuditService(AuditRepository events) {
+        this.events = events;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void record(UUID actor, UUID decision, String result, String reason) {
+        events.append(actor, decision, result, reason, UUID.randomUUID());
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordDenied(UUID actor, UUID target, String reason, UUID traceId) {
+        // application_id 引用活动报名，不能填入资格申请 ID。
+        events.append(actor, null, "DENIED", reason + "，资格申请 " + target, traceId);
+    }
+}
