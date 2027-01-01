@@ -9,10 +9,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.dto.OrganizerApplication;
 import org.yanyuan.volunteer.account.dto.OrganizerApplicationCreateRequest;
+import org.yanyuan.volunteer.account.dto.PageOfOrganizerApplications;
 import org.yanyuan.volunteer.account.mapper.OrganizerRequestRepository;
 
 @Service
-public class OrganizerQualificationService {
+public class OrganizerQualificationService implements QualificationAccess {
     private final AuthService auth;
     private final OrganizerRequestRepository requests;
     private final Cache<UUID, AtomicInteger> attempts = Caffeine.newBuilder()
@@ -21,6 +22,14 @@ public class OrganizerQualificationService {
     public OrganizerQualificationService(AuthService auth, OrganizerRequestRepository requests) {
         this.auth = auth;
         this.requests = requests;
+    }
+
+    @Override
+    public PageOfOrganizerApplications listApplications(String status, int page, int size) {
+        long total = requests.count(status);
+        long offset = (page - 1L) * size;
+        var items = requests.findPage(status, size, offset);
+        return new PageOfOrganizerApplications(items, page, size, total, Math.ceilDiv(total, size));
     }
 
     private AuthService.CurrentUser participant(String token) {

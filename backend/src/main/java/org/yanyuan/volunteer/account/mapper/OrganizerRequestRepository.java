@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.account.mapper;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +23,23 @@ public class OrganizerRequestRepository {
 
     public OrganizerRequestRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public long count(String status) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM organizer_request
+                WHERE status = COALESCE(?, status)
+                """, Long.class, status);
+    }
+
+    public List<OrganizerApplication> findPage(String status, int size, long offset) {
+        return jdbc.query("""
+                SELECT id, applicant_id, status, description, submitted_at, reviewed_at
+                FROM organizer_request
+                WHERE status = COALESCE(?, status)
+                ORDER BY submitted_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """, APPLICATION, status, size, offset);
     }
 
     public Optional<OrganizerApplication> findLatest(UUID applicantId) {

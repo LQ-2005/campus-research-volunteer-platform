@@ -77,7 +77,21 @@ public class AuthService {
     }
 
     public CurrentUser current(String sessionToken) {
-        var session = sessions.find(sessionToken).orElseThrow(UnauthenticatedException::new);
+        return current(sessionToken, requireSession(sessionToken));
+    }
+
+    public boolean isAdministrator(String sessionToken) {
+        var session = requireSession(sessionToken);
+        var actor = current(sessionToken, session);
+        // 仅运营入口能签发含 ADMIN 的会话；登录后授予角色不能升级旧会话。
+        return session.roles().contains("ADMIN") && actor.roles().contains("ADMIN");
+    }
+
+    private SessionStore.Session requireSession(String token) {
+        return sessions.find(token).orElseThrow(UnauthenticatedException::new);
+    }
+
+    private CurrentUser current(String sessionToken, SessionStore.Session session) {
         var account = accounts.findCurrentAccount(session.accountId());
         if (account.isEmpty() || !"ACTIVE".equals(account.get().accountStatus())) {
             sessions.revoke(sessionToken);
