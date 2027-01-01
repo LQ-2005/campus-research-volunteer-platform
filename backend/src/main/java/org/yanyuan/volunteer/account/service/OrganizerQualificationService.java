@@ -23,12 +23,23 @@ public class OrganizerQualificationService {
         this.requests = requests;
     }
 
-    @Transactional
-    public OrganizerApplication apply(String token, OrganizerApplicationCreateRequest request) {
+    private AuthService.CurrentUser participant(String token) {
         var actor = auth.current(token);
         if (!actor.roles().contains("PARTICIPANT") || actor.roles().contains("ADMIN")) {
             throw new ForbiddenException();
         }
+        return actor;
+    }
+
+    @Transactional(readOnly = true)
+    public OrganizerApplication latest(String token) {
+        return requests.findLatest(participant(token).accountId())
+                .orElseThrow(ApplicationNotFoundException::new);
+    }
+
+    @Transactional
+    public OrganizerApplication apply(String token, OrganizerApplicationCreateRequest request) {
+        var actor = participant(token);
         if (attempts.get(actor.accountId(), key -> new AtomicInteger()).incrementAndGet() > 60) {
             throw new TooManyAttemptsException();
         }
@@ -48,6 +59,7 @@ public class OrganizerQualificationService {
         StateConflictException(String message) { super(message); }
     }
 
+    public static class ApplicationNotFoundException extends RuntimeException {}
     public static class InvalidStatementException extends RuntimeException {}
     public static class ForbiddenException extends RuntimeException {}
     public static class TooManyAttemptsException extends RuntimeException {}

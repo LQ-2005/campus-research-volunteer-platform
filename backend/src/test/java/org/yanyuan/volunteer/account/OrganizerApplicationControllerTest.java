@@ -53,6 +53,33 @@ class OrganizerApplicationControllerTest {
     }
 
     @Test
+    void latestRequiresParticipantSession() throws Exception {
+        when(auth.current(null)).thenThrow(new AuthService.UnauthenticatedException());
+        mvc.perform(get(PATH)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        roles("PARTICIPANT", "ADMIN");
+        mvc.perform(get(PATH).cookie(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verifyNoInteractions(requests);
+    }
+
+    @Test
+    void approvedParticipantCanStillReadOwnApplication() throws Exception {
+        roles("PARTICIPANT", "ORGANIZER");
+        UUID id = UUID.randomUUID();
+        Instant reviewed = Instant.parse("2026-12-01T08:00:00Z");
+        when(requests.findLatest(accountId)).thenReturn(Optional.of(new OrganizerApplication(
+                id, accountId, "APPROVED", "组织志愿活动", "审核通过", reviewed.minusSeconds(30), reviewed)));
+        mvc.perform(get(PATH).cookie(session))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.applicationId").value(id.toString()))
+                .andExpect(jsonPath("$.accountId").value(accountId.toString()))
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.reviewConclusion").value("审核通过"))
+                .andExpect(jsonPath("$.reviewedAt").value(reviewed.toString()));
+    }
+
+    @Test
     void onlySessionAccountAndStatementAreUsed() throws Exception {
         UUID id = UUID.randomUUID();
         when(requests.save(accountId, "校园志愿服务")).thenReturn(Optional.of(new OrganizerApplication(
