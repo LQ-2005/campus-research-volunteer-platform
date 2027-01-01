@@ -1,0 +1,272 @@
+package org.yanyuan.volunteer.opportunity;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.yanyuan.volunteer.account.service.SessionStore;
+import org.yanyuan.volunteer.opportunity.mapper.ScheduleRepository;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class OpportunityPublishEndpointTest {
+    private static final String PATH = "/api/v1/opportunities";
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper json;
+    @Autowired SessionStore sessions;
+    @MockitoSpyBean ScheduleRepository schedules;
+    private final UUID owner = UUID.randomUUID();
+    private final Instant start = Instant.now().plus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+    private Cookie session, csrf;
+    private ObjectNode body;
+
+    @BeforeEach
+    void signIn() throws Exception {
+        jdbc.update("INSERT INTO account(id) VALUES (?)", owner);
+        jdbc.update("INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'PARTICIPANT', now())", owner);
+        session = new Cookie("YY_SESSION", sessions.issue(owner, List.of("PARTICIPANT"), "ACTIVE").token());
+        jdbc.update("INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ORGANIZER', now())", owner);
+        csrf = mvc.perform(options(PATH)).andExpect(cookie().exists("XSRF-TOKEN"))
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        body = json.createObjectNode().put("type", "VOLUNTEER").put("title", "  校园服务  ")
+                .put("description", "图书整理").put("capacity", 8).put("applicationMode", "DIRECT")
+                .put("deadline", start.toString());
+        body.putArray("schedules").addObject().put("startAt", start.toString())
+                .put("endAt", start.plusSeconds(3600).toString()).put("location", "图书馆");
+    }
+
+    // 使用已提交的账号验证独立审计与事务回滚，只清理本次生成的数据。
+    @AfterEach
+    void cleanup() {
+        if (session != null) sessions.revoke(session.getValue());
+        String owned = " WHERE opportunity_id IN (SELECT id FROM opportunity WHERE owner_id = ?)";
+        jdbc.update("DELETE FROM template_field" + owned, owner);
+        jdbc.update("DELETE FROM template" + owned, owner);
+        jdbc.update("DELETE FROM schedule" + owned, owner);
+        jdbc.update("DELETE FROM audit_event WHERE actor_id = ?", owner);
+        jdbc.update("DELETE FROM opportunity WHERE owner_id = ?", owner);
+        jdbc.update("DELETE FROM role_assignment WHERE account_id = ?", owner);
+        jdbc.update("DELETE FROM account WHERE id = ?", owner);
+    }
+
+    private MockHttpServletRequestBuilder publish() {
+        return post(PATH).contentType("application/json").content(body.toString())
+                .cookie(csrf).header("X-XSRF-TOKEN", csrf.getValue());
+    }
+
+    private void noActivity() {
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM opportunity WHERE owner_id = ?", Integer.class, owner));
+    }
+
+    private void invalid(String field, String code) throws Exception {
+        mvc.perform(publish().cookie(session)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value(code)).andExpect(jsonPath("$.field").value(field))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+        noActivity();
+    }
+
+    @Test
+    void approvedApplicantPublishesWithOriginalSession() throws Exception {
+        jdbc.update("DELETE FROM role_assignment WHERE account_id = ? AND role = 'ORGANIZER'", owner);
+        UUID operator = UUID.randomUUID();
+        jdbc.update("INSERT INTO account(id) VALUES (?)", operator);
+        jdbc.update("INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ADMIN', now())", operator);
+        Cookie admin = new Cookie("YY_SESSION", sessions.issue(operator, List.of("ADMIN"), "ACTIVE").token());
+        try {
+            var submitted = mvc.perform(post("/api/v1/me/organizer-application").cookie(session, csrf)
+                            .header("X-XSRF-TOKEN", csrf.getValue()).contentType("application/json")
+                            .content("{\"statement\":\"组织校园志愿活动\"}"))
+                    .andExpect(status().isCreated()).andReturn().getResponse();
+            String id = json.readTree(submitted.getContentAsByteArray()).get("applicationId").asText();
+            mvc.perform(publish().cookie(session)).andExpect(status().isForbidden());
+            noActivity();
+            String decision = "/api/v1/admin/organizer-applications/" + id + "/decision";
+            Cookie adminCsrf = mvc.perform(options(decision)).andReturn().getResponse().getCookie("XSRF-TOKEN");
+            mvc.perform(post(decision).cookie(admin, adminCsrf).header("X-XSRF-TOKEN", adminCsrf.getValue())
+                            .contentType("application/json").content("{\"decision\":\"APPROVE\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
+            mvc.perform(publish().cookie(session)).andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("RECRUITING"));
+        } finally {
+            sessions.revoke(admin.getValue());
+            jdbc.update("DELETE FROM audit_event WHERE actor_id = ?", operator);
+            jdbc.update("DELETE FROM decision WHERE operator_id = ?", operator);
+            jdbc.update("DELETE FROM organizer_request WHERE applicant_id = ?", owner);
+            jdbc.update("DELETE FROM role_assignment WHERE account_id = ?", operator);
+            jdbc.update("DELETE FROM account WHERE id = ?", operator);
+        }
+    }
+
+    @Test
+    void volunteerUsesLiveRoleAndServerControlledValues() throws Exception {
+        body.put("ownerId", UUID.randomUUID().toString()).put("occupied", 7).put("status", "DRAFT")
+                .put("templateVersion", 8).put("reviewRequired", true);
+        var response = mvc.perform(publish().cookie(session)).andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.title").value("校园服务"))
+                .andExpect(jsonPath("$.status").value("RECRUITING"))
+                .andExpect(jsonPath("$.remainingSeats").value(8))
+                .andExpect(jsonPath("$.deadline").value(start.toString()))
+                .andExpect(jsonPath("$.schedules[0].durationMinutes").value(60))
+                .andExpect(jsonPath("$.candidatePoolEnabled").value(false))
+                .andExpect(jsonPath("$.surveyEntry").value(false))
+                .andExpect(jsonPath("$.templateVersion").value(1))
+                .andExpect(jsonPath("$.reviewRequired").value(false))
+                .andExpect(jsonPath("$.disclosureFields").isEmpty())
+                .andExpect(jsonPath("$.ownerId").doesNotExist())
+                .andReturn().getResponse();
+        UUID id = UUID.fromString(json.readTree(response.getContentAsByteArray()).get("opportunityId").asText());
+        assertEquals(owner, jdbc.queryForObject("""
+                SELECT o.owner_id FROM opportunity o JOIN template t ON t.opportunity_id = o.id
+                WHERE o.id = ? AND o.occupied = 0 AND o.status = 'RECRUITING' AND o.application_mode = 'DIRECT'
+                    AND t.version = 1 AND NOT t.candidate_pool
+                """, UUID.class, id));
+    }
+
+    @Test
+    void researchPersistsTemplateAndSharesCapacityAcrossUnsortedSlots() throws Exception {
+        body.put("type", "RESEARCH").put("applicationMode", "REVIEW").put("candidatePoolEnabled", true)
+                .put("consentNotice", "自愿参加").put("dataUsage", "统计分析").put("confidentiality", "匿名保存")
+                .put("eligibilityRequirements", "在校生").put("itemRequirements", "校园卡");
+        body.putArray("disclosureFields").add("name").add("grade");
+        body.withArray("schedules").insertObject(0).put("startAt", start.plusSeconds(3600).toString())
+                .put("endAt", start.plusSeconds(5400).toString());
+        mvc.perform(publish().cookie(session)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.schedules.length()").value(2))
+                .andExpect(jsonPath("$.startAt").value(start.toString()))
+                .andExpect(jsonPath("$.endAt").value(start.plusSeconds(5400).toString()))
+                .andExpect(jsonPath("$.location").value("图书馆"))
+                .andExpect(jsonPath("$.remainingSeats").value(8))
+                .andExpect(jsonPath("$.disclosureFields[1]").value("grade"));
+        UUID id = jdbc.queryForObject("""
+                SELECT o.id FROM opportunity o JOIN template t ON t.opportunity_id = o.id
+                WHERE o.owner_id = ? AND o.eligibility = '在校生' AND o.materials = '校园卡'
+                    AND o.capacity = 8 AND t.candidate_pool AND t.consent_notice = '自愿参加'
+                    AND t.data_use_notice = '统计分析' AND t.confidentiality_notice = '匿名保存'
+                """, UUID.class, owner);
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM schedule WHERE opportunity_id = ?", Integer.class, id));
+        assertEquals(3, jdbc.queryForObject("""
+                SELECT count(*) FROM template_field WHERE opportunity_id = ? AND purpose = 'PUBLISH' AND required
+                    AND field_code IN ('consentNotice', 'dataUsage', 'confidentiality')
+                """, Integer.class, id));
+        assertEquals(List.of("grade", "name"), jdbc.queryForList("""
+                SELECT field_code FROM template_field WHERE opportunity_id = ? AND purpose = 'DISCLOSE' ORDER BY field_code
+                """, String.class, id));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"type", "title", "description", "capacity", "applicationMode", "deadline", "schedules",
+            "consentNotice", "dataUsage", "confidentiality"})
+    void missingRequiredFieldIsIdentified(String field) throws Exception {
+        body.put("type", "RESEARCH").put("consentNotice", "自愿参加").put("dataUsage", "研究").put("confidentiality", "匿名");
+        body.remove(field);
+        invalid(field, "FIELD_INVALID");
+    }
+
+    @Test
+    void invalidValuesAndEmptySchedulesAreRejected() throws Exception {
+        body.put("type", "SURVEY");
+        invalid("type", "FIELD_INVALID");
+        body.put("type", "VOLUNTEER").put("title", "甲".repeat(121));
+        invalid("title", "FIELD_INVALID");
+        body.put("title", "志愿").put("applicationMode", "AUTO");
+        invalid("applicationMode", "FIELD_INVALID");
+        body.put("applicationMode", "REVIEW").put("capacity", 0);
+        invalid("capacity", "FIELD_INVALID");
+        body.put("capacity", 1).putArray("schedules");
+        invalid("schedules", "FIELD_INVALID");
+    }
+
+    @Test
+    void deadlineMustBeFutureAndNoLaterThanEarliestStart() throws Exception {
+        body.put("deadline", Instant.now().minusSeconds(1).toString());
+        invalid("deadline", "TIME_RANGE_INVALID");
+        body.put("deadline", start.minusSeconds(1).toString());
+        body.withArray("schedules").addObject().put("startAt", start.minusSeconds(7200).toString())
+                .put("endAt", start.minusSeconds(3600).toString());
+        invalid("deadline", "TIME_RANGE_INVALID");
+    }
+
+    @Test
+    void missingReversedEqualAndDuplicateTimesAreRejected() throws Exception {
+        var slot = (ObjectNode) body.get("schedules").get(0);
+        slot.remove("endAt");
+        invalid("schedules[0].endAt", "FIELD_INVALID");
+        slot.put("endAt", start.minusSeconds(1).toString());
+        invalid("schedules[0].endAt", "TIME_RANGE_INVALID");
+        slot.put("endAt", start.toString());
+        invalid("schedules[0].endAt", "TIME_RANGE_INVALID");
+        slot.put("endAt", start.plusSeconds(3600).toString());
+        body.withArray("schedules").add(slot.deepCopy());
+        invalid("schedules", "TIME_RANGE_INVALID");
+    }
+
+    @Test
+    void malformedJsonTypesAreNotCoerced() throws Exception {
+        body.put("capacity", "7");
+        mvc.perform(publish().cookie(session)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        body.put("capacity", 7).put("deadline", "2030-01-01T10:00:00");
+        mvc.perform(publish().cookie(session)).andExpect(status().isBadRequest());
+        noActivity();
+    }
+
+    @Test
+    void csrfAndActiveSessionAreRequired() throws Exception {
+        mvc.perform(post(PATH).cookie(session).contentType("application/json").content(body.toString()))
+                .andExpect(status().isForbidden());
+        mvc.perform(publish()).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        jdbc.update("UPDATE account SET status = 'BANNED' WHERE id = ?", owner);
+        mvc.perform(publish().cookie(session)).andExpect(status().isUnauthorized());
+        assertTrue(sessions.find(session.getValue()).isEmpty());
+        noActivity();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PARTICIPANT", "REVOKED", "ADMIN"})
+    void forbiddenPublishLeavesIndependentAuditOnly(String role) throws Exception {
+        switch (role) {
+            case "ADMIN" -> jdbc.update("INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ADMIN', now())", owner);
+            case "REVOKED" -> jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ? AND role = 'ORGANIZER'", owner);
+            default -> jdbc.update("DELETE FROM role_assignment WHERE account_id = ? AND role = 'ORGANIZER'", owner);
+        }
+        var response = mvc.perform(publish().cookie(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN")).andReturn().getResponse();
+        String trace = json.readTree(response.getContentAsByteArray()).get("traceId").asText();
+        assertEquals(trace, jdbc.queryForObject("""
+                SELECT request_id::text FROM audit_event WHERE actor_id = ? AND action = 'OPP-03' AND result = 'DENIED'
+                """, String.class, owner));
+        noActivity();
+    }
+
+    @Test
+    void failedScheduleWriteRollsBackActivityAndTemplate() throws Exception {
+        doThrow(new IllegalStateException("test")).when(schedules).saveAll(any(), anyList());
+        mvc.perform(publish().cookie(session)).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+        noActivity();
+    }
+}

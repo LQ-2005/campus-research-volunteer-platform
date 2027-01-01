@@ -54,6 +54,26 @@ class OpportunityMigrationTest {
     }
 
     @Test
+    void upgradeToV8PreservesExistingActivityAndEnforcesTemplateConstraints() {
+        flyway("7").migrate();
+        addOwner();
+        UUID id = insert("VOLUNTEER", 5, 1, "DIRECT", "原有活动");
+        var upgrade = flyway("8");
+        assertEquals(1, upgrade.migrate().migrationsExecuted);
+        upgrade.validate();
+        assertEquals(0, upgrade.migrate().migrationsExecuted);
+        assertEquals(1, jdbc.queryForObject("SELECT occupied FROM opportunity WHERE id = ?", Integer.class, id));
+        assertThrows(DataAccessException.class, () -> jdbc.update(
+                "INSERT INTO template(opportunity_id, version) VALUES (?, 0)", id));
+        jdbc.update("INSERT INTO template(opportunity_id) VALUES (?)", id);
+        String sql = "INSERT INTO template_field(opportunity_id, purpose, field_code, label, data_type) "
+                + "VALUES (?, ?, 'title', '名称', 'STRING')";
+        assertThrows(DataAccessException.class, () -> jdbc.update(sql, id, "UNKNOWN"));
+        jdbc.update(sql, id, "PUBLISH");
+        assertThrows(DataAccessException.class, () -> jdbc.update(sql, id, "PUBLISH"));
+    }
+
+    @Test
     void upgradeToV7PreservesPendingApplicationAndIsRepeatable() {
         flyway("6").migrate();
         addOwner();

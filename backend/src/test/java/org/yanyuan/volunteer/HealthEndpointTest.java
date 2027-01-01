@@ -29,10 +29,22 @@ class HealthEndpointTest {
     }
 
     @Test
-    void readinessIsUpWhenV1ThroughV7MigrationsAreSuccessful() throws Exception {
+    void readinessIsUpWhenV1ThroughV8MigrationsAreSuccessful() throws Exception {
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    @Transactional
+    void readinessRequiresPublicationTemplateAndV8() throws Exception {
+        for (String table : java.util.List.of("template", "template_field")) {
+            jdbc.execute("ALTER TABLE " + table + " RENAME TO unavailable_table");
+            mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+            jdbc.execute("ALTER TABLE unavailable_table RENAME TO " + table);
+        }
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '8'");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
     }
 
     @Test
