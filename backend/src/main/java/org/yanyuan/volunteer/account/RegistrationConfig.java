@@ -40,7 +40,7 @@ class RegistrationConfig {
         var registration = new FilterRegistrationBean<>(filter);
         registration.addUrlPatterns("/api/v1/auth/*", "/api/v1/admin/auth/*", "/api/v1/me",
                 "/api/v1/me/profile", "/api/v1/me/notification-preferences", "/api/v1/me/organizer-application",
-                "/swagger-ui.html", "/swagger-ui/*",
+                "/api/v1/admin/organizer-applications/*", "/swagger-ui.html", "/swagger-ui/*",
                 "/v3/api-docs", "/v3/api-docs/*");
         return registration;
     }

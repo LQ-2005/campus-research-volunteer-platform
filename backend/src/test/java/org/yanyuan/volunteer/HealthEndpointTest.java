@@ -29,7 +29,7 @@ class HealthEndpointTest {
     }
 
     @Test
-    void readinessIsUpWhenV1ThroughV6MigrationsAreSuccessful() throws Exception {
+    void readinessIsUpWhenV1ThroughV7MigrationsAreSuccessful() throws Exception {
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
@@ -38,9 +38,21 @@ class HealthEndpointTest {
     @Test
     @Transactional
     void readinessIsDownWhenOrganizerRequestTableIsMissing() throws Exception {
-        jdbc.execute("DROP TABLE organizer_request");
+        jdbc.execute("ALTER TABLE organizer_request RENAME TO unavailable_request");
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessRequiresDecisionAuditAndNotificationTables() throws Exception {
+        for (String table : java.util.List.of("decision", "audit_event", "notification")) {
+            jdbc.execute("ALTER TABLE " + table + " RENAME TO unavailable_table");
+            mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+            jdbc.execute("ALTER TABLE unavailable_table RENAME TO " + table);
+        }
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '7'");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
     }
 
     @Test
