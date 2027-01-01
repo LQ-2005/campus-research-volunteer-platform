@@ -20,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.SessionStore;
 
 @SpringBootTest
@@ -60,6 +61,41 @@ class OrganizerApplicationEndpointTest {
     private int pendingCount() {
         return jdbc.queryForObject("SELECT count(*) FROM organizer_request WHERE applicant_id = ? AND status = 'PENDING'",
                 Integer.class, id);
+    }
+
+    @Test
+    @Transactional
+    void otherApplicantsRequestsAreInvisibleEvenWithExplicitAccountId() throws Exception {
+        UUID other = UUID.randomUUID();
+        jdbc.update("INSERT INTO account(id) VALUES (?)", other);
+        jdbc.update("INSERT INTO organizer_request(id, applicant_id, description) VALUES (?, ?, '其他申请')",
+                UUID.randomUUID(), other);
+        mvc.perform(get(PATH).cookie(new Cookie("YY_SESSION", token)).param("accountId", other.toString()))
+                .andExpect(status().isNotFound()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test
+    void latestUsesSubmissionTimeAndReturnsReviewTimeOnlyForReviewedRequest() throws Exception {
+        Cookie session = new Cookie("YY_SESSION", token);
+        UUID first = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO organizer_request(id, applicant_id, description, status, submitted_at, reviewed_at)
+                VALUES (?, ?, '首次申请', 'REJECTED', '2025-01-01 00:00:00+00', '2025-01-02 00:00:00+00')
+                """, first, id);
+        mvc.perform(get(PATH).cookie(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.applicationId").value(first.toString()))
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.submittedAt").value("2025-01-01T00:00:00Z"))
+                .andExpect(jsonPath("$.reviewedAt").value("2025-01-02T00:00:00Z"));
+        mvc.perform(submit("补充材料")).andExpect(status().isCreated());
+        mvc.perform(get(PATH).cookie(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId").value(id.toString()))
+                .andExpect(jsonPath("$.statement").value("补充材料"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.reviewConclusion").isEmpty())
+                .andExpect(jsonPath("$.reviewedAt").isEmpty());
     }
 
     @Test

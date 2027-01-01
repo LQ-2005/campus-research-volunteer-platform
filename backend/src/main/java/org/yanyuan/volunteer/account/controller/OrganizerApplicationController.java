@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +27,13 @@ public class OrganizerApplicationController {
 
     public OrganizerApplicationController(OrganizerQualificationService qualifications) {
         this.qualifications = qualifications;
+    }
+
+    @Operation(operationId = "getMyOrganizerApplication", summary = "ROLE-02 查看本人组织者资格申请", tags = "组织者资格")
+    @GetMapping("/api/v1/me/organizer-application")
+    public ResponseEntity<OrganizerApplication> getMyOrganizerApplication(
+            @CookieValue(name = "YY_SESSION", required = false) String token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(qualifications.latest(token));
     }
 
     @Operation(operationId = "submitOrganizerApplication", summary = "ROLE-01 提交组织者资格申请", tags = "组织者资格")
@@ -44,7 +52,12 @@ public class OrganizerApplicationController {
 
     @ExceptionHandler(OrganizerQualificationService.ForbiddenException.class)
     ResponseEntity<ApplicationError> forbidden() {
-        return error(403, "FORBIDDEN", "仅参与者可提交组织者资格申请", null);
+        return error(403, "FORBIDDEN", "仅参与者可访问组织者资格申请", null);
+    }
+
+    @ExceptionHandler(OrganizerQualificationService.ApplicationNotFoundException.class)
+    ResponseEntity<ApplicationError> notFound() {
+        return error(404, "RESOURCE_NOT_FOUND", "尚未提交组织者资格申请", null);
     }
 
     @ExceptionHandler(OrganizerQualificationService.StateConflictException.class)
@@ -69,8 +82,8 @@ public class OrganizerApplicationController {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApplicationError> unavailable(Exception ex) {
-        var response = error(500, "INTERNAL_ERROR", "申请提交失败，请稍后重试", null);
-        log.error("ROLE-01 failed, traceId={}, exception={}", response.getBody().traceId(), ex.getClass().getName());
+        var response = error(500, "INTERNAL_ERROR", "组织者资格申请处理失败，请稍后重试", null);
+        log.error("Organizer application failed, traceId={}, exception={}", response.getBody().traceId(), ex.getClass().getName());
         return response;
     }
 
@@ -78,7 +91,7 @@ public class OrganizerApplicationController {
         var response = ResponseEntity.status(status).cacheControl(CacheControl.noStore());
         if (status == 429) response.header(HttpHeaders.RETRY_AFTER, "60");
         UUID traceId = UUID.randomUUID();
-        if (status == 403) log.warn("ROLE-01 forbidden, traceId={}", traceId);
+        if (status == 403) log.warn("Organizer application forbidden, traceId={}", traceId);
         return response.body(new ApplicationError(code, message, field, traceId, List.of()));
     }
 
