@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V7 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V7 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V8 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V8 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -202,6 +202,40 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=TemplateControllerTest,TemplateEndpointTest" test` 验证模板、默认值、会话与异常响应。
 
+## OPP-03 发布调研或志愿活动（REQ-01、REQ-02、REQ-18、UC-17）
+
+取得组织者资格后，使用普通入口的 `YY_SESSION` 和最新的 `XSRF-TOKEN` Cookie，将同一 CSRF 令牌放入 `X-XSRF-TOKEN` 请求头，向 `POST /api/v1/opportunities` 发送 JSON。示例中的时间需要在发布时仍有效。
+
+```json
+{
+  "type": "RESEARCH",
+  "title": "校园步行体验访谈",
+  "description": "参加一次访谈并核对访谈摘要。",
+  "deadline": "2030-05-10T18:00:00+08:00",
+  "schedules": [
+    {"startAt": "2030-05-11T09:00:00+08:00", "endAt": "2030-05-11T10:00:00+08:00", "location": "图书馆研讨室"},
+    {"startAt": "2030-05-12T09:00:00+08:00", "endAt": "2030-05-12T09:30:00+08:00"}
+  ],
+  "capacity": 12,
+  "applicationMode": "REVIEW",
+  "candidatePoolEnabled": false,
+  "eligibilityRequirements": "本校在读学生",
+  "itemRequirements": "请携带校园卡",
+  "disclosureFields": ["grade"],
+  "consentNotice": "自愿参与，可随时退出。",
+  "dataUsage": "仅用于校园步行体验分析。",
+  "confidentiality": "匿名汇总，不公开个人访谈记录。"
+}
+```
+
+- `RESEARCH` 和 `VOLUNTEER` 都需提供类型、标题（最多 120 个字符）、描述、截止时间、至少一个时段、正整数名额及确认模式（`DIRECT` 或 `REVIEW`）。调研另需提供示例末尾三项说明。此接口不发布外部问卷。
+- 时间使用带时区偏移的 RFC 3339 格式。截止时间须晚于数据库当前时间，且不晚于最早时段开始。时段起止必须递增，允许首尾相接，不允许重叠。时长由服务端按起止时间计算。所有时段共享一份名额。
+- 成功返回 `201` 和 `OpportunityDetail`。活动立即进入 `RECRUITING`，初始余量等于名额，模板版本为 1。发布者来自会话。候选池默认关闭，披露范围默认空数组，字段声明不授予实际披露权限。v0.1 不开放报名提交和活动内容审核。
+- 会话无效返回 401，无组织者资格或运营者账号返回 `403 FORBIDDEN` 并独立记录拒绝审计。CSRF 校验失败返回 403。格式错误返回 400，字段缺失或非法返回 `422 FIELD_INVALID`，时间越界返回 `422 TIME_RANGE_INVALID`。单实例每账号每分钟最多 60 次发布请求，超限返回 429 和 `Retry-After: 60`。
+- V8 为活动补充资格和物品要求，将时段地点对齐为可空文本，新增 `template` 和 `template_field`。沿用 V3 的 `application_mode`。活动、模板字段和时段同事务写入，任一写入失败全部回滚。
+
+使用测试库执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunityPublishEndpointTest,OpportunityMigrationTest,HealthEndpointTest" test`，验证发布、权限、时间边界、事务回滚、迁移和就绪检查。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
@@ -216,7 +250,7 @@ V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：�
 
 ## 后端 CI
 
-涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、就绪检查及迁移约束测试。活动发布和检索需单独验收。
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、活动发布、就绪检查及迁移约束测试。活动检索需单独验收。
 
 ## 项目结构
 

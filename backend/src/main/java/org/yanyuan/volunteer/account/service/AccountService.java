@@ -2,15 +2,27 @@ package org.yanyuan.volunteer.account.service;
 
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.mapper.AccountRepository;
 
 @Service
-public class AccountService {
+public class AccountService implements AccountAccess {
     private final AccountRepository accounts;
+    private final AuthService auth;
 
-    public AccountService(AccountRepository accounts) {
+    public AccountService(AccountRepository accounts, AuthService auth) {
         this.accounts = accounts;
+        this.auth = auth;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Publisher lockPublisher(String token) {
+        var id = auth.current(token).accountId();
+        accounts.lockAccounts(id, id);
+        var roles = auth.current(token).roles();
+        return new Publisher(id, roles.contains("ORGANIZER") && !roles.contains("ADMIN"));
     }
 
     @Transactional

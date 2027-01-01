@@ -3,11 +3,13 @@ package org.yanyuan.volunteer.opportunity.service;
 import static org.yanyuan.volunteer.opportunity.dto.Template.DataType.*;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.AuthService;
+import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest;
 import org.yanyuan.volunteer.opportunity.dto.Template;
 import org.yanyuan.volunteer.opportunity.dto.Template.DataType;
 import org.yanyuan.volunteer.opportunity.dto.Template.OpportunityType;
@@ -45,6 +47,46 @@ public class TemplateService {
         Template template = TEMPLATES.get(kind);
         if (template == null) throw new TemplateNotFoundException();
         return template;
+    }
+
+    public Template validate(OpportunityCreateRequest request) {
+        if (!"RESEARCH".equals(request.type()) && !"VOLUNTEER".equals(request.type())) {
+            throw new InvalidFieldException("type");
+        }
+        var template = TEMPLATES.get(OpportunityType.valueOf(request.type()));
+        checkText(request.title(), "title", true, 120);
+        checkText(request.description(), "description", true, Integer.MAX_VALUE);
+        if (request.deadline() == null) throw new InvalidFieldException("deadline");
+        if (request.schedules().isEmpty()) throw new InvalidFieldException("schedules");
+        if (request.capacity() == null || request.capacity() < 1) throw new InvalidFieldException("capacity");
+        if (!"DIRECT".equals(request.applicationMode()) && !"REVIEW".equals(request.applicationMode())) {
+            throw new InvalidFieldException("applicationMode");
+        }
+        checkText(request.eligibilityRequirements(), "eligibilityRequirements", false, Integer.MAX_VALUE);
+        checkText(request.itemRequirements(), "itemRequirements", false, Integer.MAX_VALUE);
+        checkText(request.consentNotice(), "consentNotice", template.requiresConsentNotice(), Integer.MAX_VALUE);
+        checkText(request.dataUsage(), "dataUsage", template.requiresConsentNotice(), Integer.MAX_VALUE);
+        checkText(request.confidentiality(), "confidentiality", template.requiresConsentNotice(), Integer.MAX_VALUE);
+        var codes = new HashSet<String>();
+        for (String code : request.disclosureFields()) {
+            checkText(code, "disclosureFields", true, 64);
+            if (!code.equals(code.strip()) || !codes.add(code)) throw new InvalidFieldException("disclosureFields");
+        }
+        return template;
+    }
+
+    private static void checkText(String text, String field, boolean required, int maxLength) {
+        if (required && (text == null || text.isBlank())) throw new InvalidFieldException(field);
+        if (text != null && (text.indexOf(0) >= 0 || text.codePointCount(0, text.length()) > maxLength)) {
+            throw new InvalidFieldException(field);
+        }
+    }
+
+    public static class InvalidFieldException extends RuntimeException {
+        private final String field;
+
+        InvalidFieldException(String field) { this.field = field; }
+        public String field() { return field; }
     }
 
     private static Template activity(OpportunityType type) {

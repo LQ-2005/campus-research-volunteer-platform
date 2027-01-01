@@ -20,6 +20,11 @@ public class AuditService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordPublishDenied(UUID actor, UUID traceId) {
+        events.appendPublishDenied(actor, traceId);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordDenied(UUID actor, UUID target, String reason, UUID traceId) {
         // application_id 引用活动报名，不能填入资格申请 ID。
         events.append(actor, null, "DENIED", reason + "，资格申请 " + target, traceId);
