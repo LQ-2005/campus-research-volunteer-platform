@@ -2,15 +2,28 @@
 
 在仓库根目录打开 PowerShell 7，使用 Java 21、Maven 和 Docker Compose。先用 `mvn -version` 确认 Maven 正在使用的 Java 版本。
 
-本地 PostgreSQL 和 Spring Boot 共用环境变量 `DB_PASSWORD`。首次初始化时自行设置密码。已有数据卷请使用原数据库密码，修改环境变量不会重置卷中的密码。在同一个终端执行以下命令。
+本地 PostgreSQL 和 Spring Boot 共用环境变量 `DB_PASSWORD`。首次初始化时自行设置密码。已有数据卷请使用原数据库密码，修改环境变量不会重置卷中的密码。档案读写还需要服务端密钥 `PROFILE_PHONE_KEY`。首次部署用密码管理工具生成 32 字节随机值，以 Base64 格式安全保存，已有环境沿用原密钥。请勿提交到仓库，也不要每次启动重新生成。缺少密钥时启动日志会告警，格式或长度错误时启动失败。在同一个终端执行以下命令。
 
 ```powershell
 $env:DB_PASSWORD = Read-Host 'PostgreSQL password' -MaskInput
+$env:PROFILE_PHONE_KEY = Read-Host 'Profile phone key (Base64)' -MaskInput
 docker compose up -d --wait postgres
 mvn -f backend/pom.xml spring-boot:run
 ```
 
-使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置同一个 `DB_PASSWORD`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
+使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置相同的 `DB_PASSWORD` 和 `PROFILE_PHONE_KEY`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
+
+## AUTH-04 GitHub 授权入口
+
+`GET /api/v1/auth/github/authorize` 默认关闭（v0.1 返回 `404 RESOURCE_NOT_FOUND`）。本地开发设置 `GITHUB_OAUTH_ENABLED=true`、`GITHUB_CLIENT_ID` 和 `GITHUB_REDIRECT_URI` 后启用；回调地址须与 GitHub OAuth App 配置一致，使用 HTTPS，本机 localhost/127.0.0.1 可用 HTTP。缺少或无效配置返回 `503 SERVICE_UNAVAILABLE`，邮箱登录仍可用。
+
+入口返回无响应体的 302，固定跳转 GitHub 授权地址，显式发送空 `scope`，只使用公开的 GitHub 用户 ID，不申请额外的个人资料或邮箱权限。随机 state 和 PKCE 验证器保存在服务端临时会话中，5 分钟有效、一次性消费；重新发起授权会替换旧 state。浏览器通过 HttpOnly、SameSite=Lax 的 `YY_OAUTH_SESSION` Cookie 关联会话，HTTPS 部署设置 `SESSION_COOKIE_SECURE=true`。此 Cookie 不代表平台登录成功。临时会话仍为单实例内存，重启后失效。
+
+`GET /api/v1/auth/github/callback` 已接入 AUTH-05。服务端另需设置 `GITHUB_CLIENT_SECRET`；回调消费 state 后携带 PKCE 验证器交换授权码，再读取 GitHub 用户 ID。两次外部请求共享 10 秒期限。取消、错误/过期/重放 state 或无效身份返回 `401 OAUTH_FAILED`，超时返回 `504 OAUTH_TIMEOUT`，外部服务或配置不可用返回 503；失败可继续使用邮箱登录。
+
+V4 按 C23 新建 `oauth_identity`，仅有效的 `(provider, subject)` 唯一。首次 GitHub 登录在同一事务内创建账号、PARTICIPANT 角色和绑定；后续按 GitHub 用户 ID 命中原账号。外部邮箱不会合并到已有邮箱账号，也不会写为本地邮箱登录凭据。已封禁账号、运营角色或已撤销绑定通过此公开入口登录时失败。成功提交后签发 `YY_SESSION`、轮换 CSRF 并 302 返回 `/`，令牌不写入 URL 或响应体。
+
+自动化测试使用本地 HTTP stub，不访问 GitHub；覆盖 PKCE、身份唯一性、并发首次登录、事务回滚、失败与超时。真实 GitHub 联调需配置 OAuth App，回调地址须指向后端回调路径。当前授权和登录会话均在单实例内存中，测试结果不代表多实例部署可用。
 
 ## 查看迁移和就绪状态
 
@@ -22,7 +35,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1、V2、V3 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1/V2 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule` 表。全部正常时返回 HTTP 200 和 `UP`；缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。`HealthEndpointTest` 覆盖正常就绪，以及 V2 失败记录或缺少角色表时返回 503。
+V1～V8 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V8 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -49,7 +62,7 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSession -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType 'application/json' -Body $body
 ```
 
-邮箱去除首尾空白、转小写后须为 4 至 32 个字符。密码至少 8 个字符且包含字母和数字。可选的 `displayName` 暂不保存，避免将昵称写入报名用的档案姓名。成功响应为 201，账号状态为 `ACTIVE`，仅具备 `PARTICIPANT` 角色，`profileCompleted=false`。注册不会建立登录会话。
+邮箱去除首尾空白、转小写后须为 4 至 32 个字符。密码至少 8 个字符且包含字母和数字。可选昵称 `displayName` 去除两端空白后最多 100 个字符，空白视为未设置。V5 将它存入 `account.display_name`，与报名用的档案姓名分开。成功响应为 201，账号状态为 `ACTIVE`，仅具备 `PARTICIPANT` 角色，`profileCompleted=false`。注册不会建立登录会话。
 
 重复邮箱返回 409，字段错误返回 422，缺失或错误的 CSRF 令牌返回 403。单实例对同一邮箱每分钟允许 10 次通过字段校验的注册请求，超限返回 429。
 
@@ -65,7 +78,7 @@ Invoke-RestMethod -Method Post -Uri $registerUrl -WebSession $registrationSessio
 
 `POST /api/v1/admin/auth/login` 接收与普通登录相同的 `accountName`、`password`，仅允许具备已生效且未撤销的 `ADMIN` 角色的账号。成功返回 `entry: "ADMIN"`，签发 `YY_SESSION` 并轮换 CSRF 令牌；之后可使用现有 `/api/v1/me` 和 `/api/v1/auth/logout`。
 
-普通账号进入管理入口、运营账号进入普通入口均返回 `403 ADMIN_ENTRY_REQUIRED`。凭据错误返回 401，封禁返回 403；失败不签发会话。入口由服务端路由确定，请求体里的 `entry` 不改变入口。两种登录共享账号/IP 每分钟 10 次的请求频率限制，也共享连续 5 次凭据错误后的账号锁定；成功登录会清除连续失败计数，锁定默认持续 15 分钟，可通过 `LOGIN_FAILURE_LOCK` 调整。部署在反向代理后时，用 `TRUSTED_PROXY_CIDRS` 配置可信代理网段（CIDR，多个网段逗号分隔）；应用仅在直接连接方属于该网段时解析 `X-Forwarded-For`。同时应限制应用端口只允许可信代理访问，避免客户端绕过代理。
+普通账号进入管理入口、运营账号进入普通入口均返回 `403 ADMIN_ENTRY_REQUIRED`。凭据错误返回 401，封禁返回 403；失败不签发会话。入口由服务端路由确定，请求体里的 `entry` 不改变入口。两种登录共享账号/IP 每分钟 10 次的请求频率限制，也共享连续 5 次凭据错误后的账号锁定；成功登录会清除连续失败计数，锁定默认持续 15 分钟，可通过 `LOGIN_FAILURE_LOCK` 调整。失败记录的空闲过期时间取 15 分钟和配置锁定期中较长者。部署在反向代理后时，用 `TRUSTED_PROXY_CIDRS` 配置可信代理网段（CIDR，多个网段逗号分隔）；应用仅在直接连接方属于该网段时解析 `X-Forwarded-For`。同时应限制应用端口只允许可信代理访问，避免客户端绕过代理。
 
 Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OPTIONS 获取 CSRF Cookie，再带 `X-XSRF-TOKEN` 提交。缺失或错误的 CSRF 令牌返回 403。本次不创建默认运营账号、不添加授予角色接口；需使用已配置有效 ADMIN 角色的账号。集成测试中的运营角色仅在回滚事务内创建。本功能无数据库迁移，不包含运营业务接口的权限实现。
 
@@ -81,7 +94,171 @@ Swagger 中选择 AUTH-06 调试；直接请求时先向管理登录路径发 OP
 
 未登录、未知/过期/已退出会话返回 `401 UNAUTHENTICATED`。账号被删除或封禁也返回 401，并撤销本次会话。此查询不能代替后续各业务接口的权限校验。
 
-当前档案功能尚未落库，`profileCompleted=false`；注册昵称尚未持久化，暂省略 OpenAPI 非必填的 `displayName`，不拿邮箱或真实姓名替代。后续档案功能需接入完整度计算，昵称需先明确持久化设计。本轮无数据库迁移。
+已设置注册昵称时返回 `displayName`，未设置时省略，不以邮箱或档案姓名代替。`profileCompleted` 与 PROF-01 使用同一规则。
+
+## PROF-01 读取个人档案
+
+参与者及具备参与者能力的组织者携带 `YY_SESSION` 请求 `GET /api/v1/me/profile`。只读取会话本人，查询参数不能指定其他账号。响应禁止缓存。无有效会话或账号已封禁返回 401，缺少角色权限返回 403。
+
+V5 按数据字典新增 `profile`、`profile_tag` 和 `availability`。未建档时返回 200 和以下空结构，读取不会创建记录。
+
+```json
+{
+  "basic": {"studentNo":"","name":"","phone":"","className":"","grade":"","major":""},
+  "interests": [],
+  "skills": [],
+  "availability": [],
+  "profileCompleted": false
+}
+```
+
+基础信息六项均有值且至少有一个 `available=true` 时段时，完整度为 true。兴趣和技能可以为空。返回全部时段，按开始时间升序排列。档案保存由 PROF-02 提供。
+
+读取已加密手机号需由服务端注入 `PROFILE_PHONE_KEY`（32 字节随机密钥的 Base64 编码）。`phone_cipher` 采用 AES-256-GCM，依次存放 12 字节随机 IV、密文和 16 字节认证标签，附加认证数据为账号 UUID 的小写标准字符串（UTF-8）。无手机号时无需密钥。已有密文但密钥缺失或认证失败时返回通用 500。
+
+## PREF-01 设置邮件通知开关（REQ-13、UC-14）
+
+按接口契约 §3.9，v0.1 和 v0.2 默认关闭。合法请求在关闭时返回 `404 RESOURCE_NOT_FOUND`，不写入偏好。v0.3 或专项联调环境设置 `NOTIFICATION_PREFERENCES_ENABLED=true` 后重启服务启用。
+
+登录后向 `PUT /api/v1/me/notification-preferences` 发送 `{"mailEnabled":true}` 开启邮件通知，传 `false` 关闭。携带 `YY_SESSION`、登录后最新的 `XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头。成功返回 200，可通过 `GET /api/v1/me` 的 `mailNotificationEnabled` 读回。
+
+只有已验证通知邮箱的账号才能开启，否则返回 `422 EMAIL_NOT_VERIFIED` 并保留原设置。关闭无需验证。可选字段 `mailAddress` 仅校验格式，本接口只更新本人的 `account.mail_enabled`，不修改通知地址或验证状态。响应示例为 `{"mailEnabled":true,"mailAddress":null,"emailVerified":true}`。更换地址需走 PREF-02/03。
+
+缺失或错误的 CSRF 令牌返回 403。通过 CSRF 校验但没有有效会话返回 401。缺少开关或邮箱格式无效返回 `422 FIELD_INVALID`。每个账号每分钟最多保存 60 次，超限返回 429。
+
+## ROLE-01 提交组织者资格申请（REQ-06、UC-27）
+
+参与者登录后向 `POST /api/v1/me/organizer-application` 发送以下 JSON。携带 `YY_SESSION`、登录后最新的 `XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头。
+
+```json
+{"statement":"希望组织校园志愿服务活动，已有两次活动协调经验。"}
+```
+
+成功返回 `201`，包含 `applicationId`、会话本人的 `accountId`、`status`（`PENDING`）、去除首尾空白的 `statement` 和 `submittedAt`。审核结论及时间均为 `null`。提交申请不会授予组织者角色。
+
+V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号只有一条待审申请。重复或并发提交时仅首次写入成功，其余返回 `409 STATE_CONFLICT`。驳回后可以重新提交，历史记录保留。已具备组织者资格的参与者再次申请也返回 409。
+
+- 申请说明必填，不能全为空白，最多 500 个字符。字段校验失败返回 `422 FIELD_INVALID`，JSON 类型错误返回 `400 INVALID_REQUEST`。
+- CSRF 令牌缺失或错误返回 403。通过 CSRF 校验后，无有效会话返回 401，缺少参与者角色或具有运营角色返回 `403 FORBIDDEN`。
+- 单实例按账号限流，每分钟最多 60 次，超限返回 `429 TOO_MANY_ATTEMPTS` 和 `Retry-After: 60`。
+
+## ROLE-02 查询本人组织者资格申请（REQ-06、UC-27）
+
+携带 `YY_SESSION` 调用 `GET /api/v1/me/organizer-application`，无需请求体或 CSRF 请求头。服务端只按会话账号查询，按提交时间取最近一次申请。已取得组织者资格且保留参与者角色的用户仍可查询。
+
+成功返回 `200` 和与 ROLE-01 相同结构的申请对象，响应禁止缓存。驳回后重新提交时返回新申请。待审时 `reviewedAt` 为 `null`，已审核时返回实际审核时间。`reviewConclusion` 从关联处置记录读取，待审或无处置记录时为 `null`。
+
+无申请返回 `404 RESOURCE_NOT_FOUND`，会话无效返回 `401 UNAUTHENTICATED`，缺少参与者角色或具有运营角色返回 `403 FORBIDDEN`。运行 ROLE-01 的专项测试命令可同时验证查询权限、账号隔离、审核时间和重新申请后的查询结果。
+
+## ROLE-03 运营者查询组织者资格申请列表（REQ-06、REQ-21、UC-27）
+
+通过 AUTH-06 运营入口登录后，携带 `YY_SESSION` 调用 `GET /api/v1/admin/organizer-applications?status=PENDING&page=1&size=20`。只读查询无需 CSRF 请求头。普通入口的旧会话即使后来获得运营者角色也需重新从运营入口登录。
+
+| 参数 | 规则 |
+| --- | --- |
+| `status` | 可选，取值为 `PENDING`、`APPROVED`、`REJECTED`。省略时查询全部状态。 |
+| `page` | 从 1 开始，默认 1。 |
+| `size` | 每页 1～20 条，默认 20。 |
+
+成功返回 `200`，包含 `items`、`page`、`size`、`total` 和 `totalPages`。先按状态筛选，再按提交时间倒序分页，时间相同时按申请 ID 倒序。超过末页时返回空数组并保留筛选后的总数。每项字段与 ROLE-02 一致，已审核的结论按本页申请 ID 批量查询。响应禁止缓存。
+
+会话无效或账号已封禁返回 `401 UNAUTHENTICATED`，普通入口会话或已失去运营权限返回 `403 FORBIDDEN`。状态非法或分页越界返回 `422 FIELD_INVALID`，分页类型错误返回 `400 INVALID_REQUEST`。
+
+在测试用 PostgreSQL 上执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerReviewControllerTest,OrganizerReviewEndpointTest" test` 可验证权限、筛选、分页及同一提交时间下的排序。
+
+## ROLE-04 运营者审核组织者资格申请（REQ-06、REQ-21、UC-27）
+
+从 ROLE-03 获取申请 ID，使用运营入口登录后的 `YY_SESSION` 和最新的 `XSRF-TOKEN` Cookie，请求头 `X-XSRF-TOKEN` 使用相同令牌。向 `POST /api/v1/admin/organizer-applications/{applicationId}/decision` 发送以下任一 JSON 请求体。
+
+```json
+{"decision":"APPROVE"}
+```
+
+```json
+{"decision":"REJECT","reason":"请补充活动组织经验"}
+```
+
+成功返回 `200` 和更新后的申请。批准后状态为 `APPROVED`，保留参与者角色，新增或恢复组织者角色。申请人用原会话刷新 AUTH-07 即可查看。驳回后状态为 `REJECTED`，写入一条站内通知，允许重新申请。审核说明最多 500 个字符，去除首尾空白后作为 `reviewConclusion` 返回。批准未填说明时使用“审核通过”，驳回必须填写原因。
+
+- 无有效会话返回 401，非运营入口或无运营权限返回 `403 FORBIDDEN`，CSRF 校验失败返回 403。禁止审核本人申请（`422 SELF_ACTION_NOT_ALLOWED`）。
+- 请求格式错误返回 400，字段非法返回 `422 FIELD_INVALID`，申请不存在返回 `404 RESOURCE_NOT_FOUND`，重复或并发审核仅第一次成功，后续返回 `409 STATE_CONFLICT`。单实例每名运营者每分钟最多 60 次，超限返回 429 和 `Retry-After: 60`。
+- V7 新增 C21 处置、C16 审计和 C17 站内通知表。按账号 ID 顺序加锁后复核权限和申请归属。申请、角色、处置、成功审计及驳回通知同事务提交。越权拒绝在回滚后独立审计。资格申请通过 `decision.request_id` 关联，审计通过 `decision_id` 关联处置。
+- `decision.report_id` 和 `audit_event.application_id` 保留可空，待对应举报表、活动报名表建立后补外键。当前仅写入驳回站内通知，通知中心和邮件投递属于后续版本。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerDecisionEndpointTest,HealthEndpointTest" test`，验证并发审核、权限、通知、结论回读、审计失败回滚及 V7 就绪检查。
+
+## TPL-01 获取活动类型模板（REQ-02、UC-17、UC-18）
+
+携带有效的 `YY_SESSION` 调用 `GET /api/v1/opportunity-templates/{type}`，例如 `GET /api/v1/opportunity-templates/RESEARCH`。所有已登录账号均可读取，无需 CSRF 请求头。查询仅返回默认模板，不创建活动、不保存模板实例，也不授予发布权限。
+
+| type | 主要字段 | requiresConsentNotice |
+| --- | --- | --- |
+| `RESEARCH` | 活动基础字段，另需知情同意说明 `consentNotice`、数据用途 `dataUsage`、保密要求 `confidentiality` | true |
+| `VOLUNTEER` | 名称、描述、报名截止时间、活动时段、名额和报名确认模式必填 | false |
+| `SURVEY` | 名称、截止时间、目标人群和外部问卷链接必填，不提供线下报名控件 | false |
+
+成功返回 `200`。顶层 `type` 标识所选类型，`candidatePoolDefault=false`、`applicationModeDefault="REVIEW"`，问卷不使用这两项报名设置。每个 `fields` 元素包含 `key`、`label`、`dataType`、`required`、`visibleToOrganizer` 和 `options`。确认模式可选 `DIRECT` 或 `REVIEW`，非枚举字段选项为空数组。当前字段均为组织者可见的发布配置，不代表参与者授权披露个人信息。
+
+`dataType` 是展示提示。发布时 `schedules` 仍为包含开始、结束时间的时段数组，`schedules.location` 与 `schedules.durationMinutes` 对应各时段的可选属性。`disclosureFields` 为字符串数组，问卷 `audience` 为目标人群对象，面向全体时需同时确认 `confirmAllAudience=true`。
+
+会话无效或账号被封禁返回 `401 UNAUTHENTICATED`。按 TC-API-TPL-001，非法类型（含小写）返回 `422 FIELD_INVALID` 且 `field=type`。OpenAPI 列出的 `404 RESOURCE_NOT_FOUND` 用于类型合法但模板不存在的情况。当前三种类型均有默认模板。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=TemplateControllerTest,TemplateEndpointTest" test` 验证模板、默认值、会话与异常响应。
+
+## OPP-03 发布调研或志愿活动（REQ-01、REQ-02、REQ-18、UC-17）
+
+取得组织者资格后，使用普通入口的 `YY_SESSION` 和最新的 `XSRF-TOKEN` Cookie，将同一 CSRF 令牌放入 `X-XSRF-TOKEN` 请求头，向 `POST /api/v1/opportunities` 发送 JSON。示例中的时间需要在发布时仍有效。
+
+```json
+{
+  "type": "RESEARCH",
+  "title": "校园步行体验访谈",
+  "description": "参加一次访谈并核对访谈摘要。",
+  "deadline": "2030-05-10T18:00:00+08:00",
+  "schedules": [
+    {"startAt": "2030-05-11T09:00:00+08:00", "endAt": "2030-05-11T10:00:00+08:00", "location": "图书馆研讨室"},
+    {"startAt": "2030-05-12T09:00:00+08:00", "endAt": "2030-05-12T09:30:00+08:00"}
+  ],
+  "capacity": 12,
+  "applicationMode": "REVIEW",
+  "candidatePoolEnabled": false,
+  "eligibilityRequirements": "本校在读学生",
+  "itemRequirements": "请携带校园卡",
+  "disclosureFields": ["grade"],
+  "consentNotice": "自愿参与，可随时退出。",
+  "dataUsage": "仅用于校园步行体验分析。",
+  "confidentiality": "匿名汇总，不公开个人访谈记录。"
+}
+```
+
+- `RESEARCH` 和 `VOLUNTEER` 都需提供类型、标题（最多 120 个字符）、描述、截止时间、至少一个时段、正整数名额及确认模式（`DIRECT` 或 `REVIEW`）。调研另需提供示例末尾三项说明。此接口不发布外部问卷。
+- 时间使用带时区偏移的 RFC 3339 格式。截止时间须晚于数据库当前时间，且不晚于最早时段开始。时段起止必须递增，允许首尾相接，不允许重叠。时长由服务端按起止时间计算。所有时段共享一份名额。
+- 成功返回 `201` 和 `OpportunityDetail`。活动立即进入 `RECRUITING`，初始余量等于名额，模板版本为 1。发布者来自会话。候选池默认关闭，披露范围默认空数组，字段声明不授予实际披露权限。v0.1 不开放报名提交和活动内容审核。
+- 会话无效返回 401，无组织者资格或运营者账号返回 `403 FORBIDDEN` 并独立记录拒绝审计。CSRF 校验失败返回 403。格式错误返回 400，字段缺失或非法返回 `422 FIELD_INVALID`，时间越界返回 `422 TIME_RANGE_INVALID`。单实例每账号每分钟最多 60 次发布请求，超限返回 429 和 `Retry-After: 60`。
+- V8 为活动补充资格和物品要求，将时段地点对齐为可空文本，新增 `template` 和 `template_field`。沿用 V3 的 `application_mode`。活动、模板字段和时段同事务写入，任一写入失败全部回滚。
+
+使用测试库执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunityPublishEndpointTest,OpportunityMigrationTest,HealthEndpointTest" test`，验证发布、权限、时间边界、事务回滚、迁移和就绪检查。
+
+## OPP-01 浏览与筛选活动列表（REQ-01、REQ-04、UC-04）
+
+携带有效 `YY_SESSION` 调用 `GET /api/v1/opportunities`，无需 CSRF 请求头。参与者、组织者和运营者均可访问。账号须正常，无需完成档案或满足报名资格。示例请求如下。
+
+```http
+GET /api/v1/opportunities?type=VOLUNTEER&keyword=图书&timeFrom=2030-05-01T00:00:00Z&timeTo=2030-05-31T23:59:59Z&page=1&size=20
+```
+
+| 可选参数 | 规则 |
+| --- | --- |
+| `type` | `RESEARCH`、`VOLUNTEER` 或 `SURVEY`，省略时不限类型。 |
+| `keyword` | 去除首尾空白后在标题或描述中做不区分大小写的子串匹配。空白不筛选，百分号和下划线按字面匹配。 |
+| `timeFrom`、`timeTo` | RFC 3339 时间，可仅传一端。时区偏移中的加号需编码为 `%2B`。同一时段须满足结束晚于下界、开始不晚于上界。多时段命中只计一次，无时段的问卷仅在未指定时间时参与检索。 |
+| `page`、`size` | 从第 1 页开始，默认每页 20 条，允许 1～20 条。 |
+
+成功返回 `200` 和 `items`、`page`、`size`、`total`、`totalPages`。仅返回 `RECRUITING`、`IN_PROGRESS`、`ENDED`，已结束排最后。组内按最早开始时间升序，无时段排在组末，同一时间按活动 ID 升序。无匹配时总数和页数均为 0，超出末页时保留筛选后的总数并返回空数组。
+
+摘要使用全部时段的最早开始、最晚结束和首个时段的地点。剩余名额为活动容量减去已占名额。列表不返回问卷地址或联系方式。会话无效或账号封禁返回 `401 UNAUTHENTICATED`，时间范围倒置返回 `422 TIME_RANGE_INVALID`，类型、时间格式及分页参数非法返回 `422 FIELD_INVALID`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunitySearchEndpointTest" test`，验证发布后跨账号检索、可见状态、组合筛选、时段去重和 500 条数据分页。NFR-02 性能复测需在隔离库中准备 500 条公开活动，登录后每页请求 20 条，预热后轮询 25 页，统计 HTTP 响应时间 P95 和错误率。
 
 ## V3 活动与时段约束（#79）
 
@@ -91,11 +268,13 @@ V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：�
 
 ## 自动化测试
 
+`OrganizerApplicationControllerTest` 覆盖 ROLE-01 的会话、权限、CSRF、字段校验和响应。连接测试用 PostgreSQL 后，在仓库根目录执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerApplicationControllerTest,OrganizerApplicationEndpointTest,HealthEndpointTest" test`，验证真实写入、重复提交、并发冲突、驳回后重提和 V6 就绪检查。并发用例使用独立连接，测试结束仅清理本次创建的账号和相关数据。
+
 `RegisterEndpointTest` 通过 MockMvc 调用真实注册路由，覆盖成功及唯一 PARTICIPANT 角色、规范化邮箱冲突、弱密码字段错误、CSRF 缺失或错误和失败后数据库无额外写入。集成测试使用事务回滚。
 
 ## 后端 CI
 
-涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、就绪检查及迁移约束测试。活动发布和检索需单独验收。
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、活动发布与检索、就绪检查及迁移约束测试。
 
 ## 项目结构
 

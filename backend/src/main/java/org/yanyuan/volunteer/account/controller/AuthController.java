@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
 import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,6 +30,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -49,25 +51,36 @@ public class AuthController {
             .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
     private final Cache<String, AtomicInteger> loginAttempts = Caffeine.newBuilder()
             .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
-    private final Cache<String, FailureWindow> loginFailures = Caffeine.newBuilder()
-            .maximumSize(10_000).expireAfterAccess(Duration.ofMinutes(15)).build();
+    private final Cache<String, FailureWindow> loginFailures;
     private final AuthService auth;
     private final boolean sessionCookieSecure;
     private final CookieCsrfTokenRepository csrfTokens;
     private final List<String> trustedProxyCidrs;
     private final Duration failureLockDuration;
+    private final Ticker ticker;
 
+    @Autowired
     public AuthController(AuthService auth,
                           @Value("${app.session.cookie-secure:false}") boolean sessionCookieSecure,
                           CookieCsrfTokenRepository csrfTokens,
                           @Value("${app.session.trusted-proxy-cidrs:}") String trustedProxyCidrs,
                           @Value("${app.session.login-failure-lock:15m}") Duration failureLockDuration) {
+        this(auth, sessionCookieSecure, csrfTokens, trustedProxyCidrs, failureLockDuration, Ticker.systemTicker());
+    }
+
+    AuthController(AuthService auth, boolean sessionCookieSecure, CookieCsrfTokenRepository csrfTokens,
+                   String trustedProxyCidrs, Duration failureLockDuration, Ticker ticker) {
         this.auth = auth;
         this.sessionCookieSecure = sessionCookieSecure;
         this.csrfTokens = csrfTokens;
         this.trustedProxyCidrs = Arrays.stream(trustedProxyCidrs.split(","))
                 .map(String::trim).filter(value -> !value.isEmpty()).toList();
         this.failureLockDuration = failureLockDuration;
+        this.ticker = ticker;
+        Duration failureRetention = failureLockDuration.compareTo(Duration.ofMinutes(15)) > 0
+                ? failureLockDuration : Duration.ofMinutes(15);
+        this.loginFailures = Caffeine.newBuilder().ticker(ticker).maximumSize(10_000)
+                .expireAfterAccess(failureRetention).build();
     }
 
     // AUTH-01 / UC-01
@@ -157,7 +170,7 @@ public class AuthController {
         String clientIp = clientIp(httpRequest);
         FailureWindow failureWindow = loginFailures.get(request.accountName(), key -> new FailureWindow());
         synchronized (failureWindow) {
-            long now = System.nanoTime();
+            long now = ticker.read();
             if (failureWindow.lockedUntilNanos > 0 && failureWindow.lockedUntilNanos <= now) {
                 failureWindow.failures = 0;
                 failureWindow.lockedUntilNanos = 0;
@@ -180,7 +193,7 @@ public class AuthController {
         }
 
         synchronized (failureWindow) {
-            long now = System.nanoTime();
+            long now = ticker.read();
             if (failureWindow.lockedUntilNanos > 0 && failureWindow.lockedUntilNanos <= now) {
                 failureWindow.failures = 0;
                 failureWindow.lockedUntilNanos = 0;
@@ -202,7 +215,9 @@ public class AuthController {
                 if ("INVALID_CREDENTIALS".equals(exception.code())) {
                     failureWindow.failures++;
                     if (failureWindow.failures >= MAX_CONSECUTIVE_FAILURES) {
-                        failureWindow.lockedUntilNanos = System.nanoTime() + failureLockDuration.toNanos();
+                        failureWindow.lockedUntilNanos = ticker.read() + failureLockDuration.toNanos();
+                        // 从验证结束时刷新缓存，避免密码校验耗时缩短锁定期。
+                        loginFailures.put(request.accountName(), failureWindow);
                     }
                 }
                 throw exception;
@@ -235,7 +250,7 @@ public class AuthController {
     }
 
     @Operation(operationId = "getCurrentUser", summary = "AUTH-07 查询当前用户",
-            description = "通过 YY_SESSION 查询当前账号和有效角色。当前档案未实现，profileCompleted 为 false，displayName 暂不返回。",
+            description = "通过 YY_SESSION 查询当前账号和有效角色。返回档案完整度，已设置昵称时返回 displayName。",
             tags = "账号与登录")
     @ApiResponse(responseCode = "200", description = "当前用户",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = AuthService.CurrentUser.class)))

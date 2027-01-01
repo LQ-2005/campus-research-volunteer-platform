@@ -29,6 +29,53 @@ class HealthEndpointTest {
     }
 
     @Test
+    void readinessIsUpWhenV1ThroughV8MigrationsAreSuccessful() throws Exception {
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    @Transactional
+    void readinessRequiresPublicationTemplateAndV8() throws Exception {
+        for (String table : java.util.List.of("template", "template_field")) {
+            jdbc.execute("ALTER TABLE " + table + " RENAME TO unavailable_table");
+            mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+            jdbc.execute("ALTER TABLE unavailable_table RENAME TO " + table);
+        }
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '8'");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenOrganizerRequestTableIsMissing() throws Exception {
+        jdbc.execute("ALTER TABLE organizer_request RENAME TO unavailable_request");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessRequiresDecisionAuditAndNotificationTables() throws Exception {
+        for (String table : java.util.List.of("decision", "audit_event", "notification")) {
+            jdbc.execute("ALTER TABLE " + table + " RENAME TO unavailable_table");
+            mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+            jdbc.execute("ALTER TABLE unavailable_table RENAME TO " + table);
+        }
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '7'");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV6MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '6'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
     @Transactional
     void readinessIsDownWhenRoleTableIsMissing() throws Exception {
         jdbc.execute("DROP TABLE role_assignment");
@@ -41,6 +88,39 @@ class HealthEndpointTest {
     @Transactional
     void readinessIsDownWhenV2MigrationIsNotRecorded() throws Exception {
         jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '2'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value("DOWN"));
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenOAuthTableIsMissing() throws Exception {
+        jdbc.execute("DROP TABLE oauth_identity");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV4MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '4'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV5MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '5'");
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @Transactional
+    void readinessIsDownWhenV3MigrationIsNotRecorded() throws Exception {
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '3'");
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value("DOWN"));

@@ -21,6 +21,16 @@ springdoc:
       enabled: true
 
 app:
+  notification:
+    preferences-enabled: ${NOTIFICATION_PREFERENCES_ENABLED:false}
+  profile:
+    phone-key: ${PROFILE_PHONE_KEY:}
+  oauth:
+    github:
+      enabled: ${GITHUB_OAUTH_ENABLED:false}
+      client-id: ${GITHUB_CLIENT_ID:}
+      client-secret: ${GITHUB_CLIENT_SECRET:}
+      redirect-uri: ${GITHUB_REDIRECT_URI:}
   session:
     # 本地 HTTP 调试使用 false，生产环境应设为 true。
     cookie-secure: ${SESSION_COOKIE_SECURE:false}
@@ -28,6 +38,18 @@ app:
     trusted-proxy-cidrs: ${TRUSTED_PROXY_CIDRS:}
     # 连续凭据错误触发账号锁定的时长。
     login-failure-lock: ${LOGIN_FAILURE_LOCK:15m}
+
+server:
+  servlet:
+    session:
+      timeout: 5m
+      tracking-modes: cookie
+      cookie:
+        name: YY_OAUTH_SESSION
+        http-only: true
+        secure: ${SESSION_COOKIE_SECURE:false}
+        same-site: lax
+        path: /api/v1/auth/github
 
 management:
   endpoint:

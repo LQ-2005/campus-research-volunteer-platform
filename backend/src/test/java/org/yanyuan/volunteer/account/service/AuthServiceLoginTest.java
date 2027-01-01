@@ -1,6 +1,9 @@
 package org.yanyuan.volunteer.account.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -19,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.yanyuan.volunteer.account.dto.LoginRequest;
+import org.yanyuan.volunteer.account.dto.RegisterRequest;
 import org.yanyuan.volunteer.account.mapper.AccountRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,6 +35,31 @@ class AuthServiceLoginTest {
     private TransactionTemplate transactions;
     @Mock
     private SessionStore sessions;
+
+    @Test
+    void registrationNormalizesOptionalDisplayNameAndCurrentReadsLiveProfileState() {
+        String email = "student@example.org";
+        var blank = new RegisterRequest(email, "Example12345", "   ");
+        var named = new RegisterRequest(email, "Example12345", "  昵称  ");
+        assertNull(blank.displayName());
+        assertEquals("昵称", named.displayName());
+
+        var store = new SessionStore();
+        var service = new AuthService(accounts, passwords, transactions, store);
+        UUID id = UUID.randomUUID();
+        var roles = List.of("PARTICIPANT");
+        var token = store.issue(id, roles, "ACTIVE").token();
+        when(accounts.findCurrentAccount(id)).thenReturn(
+                Optional.of(new AccountRepository.CurrentAccount(id, null, "ACTIVE", roles, false, false, false)))
+                .thenReturn(Optional.of(new AccountRepository.CurrentAccount(
+                        id, named.displayName(), "ACTIVE", roles, false, false, true)));
+        var before = service.current(token);
+        assertNull(before.displayName());
+        assertFalse(before.profileCompleted());
+        var after = service.current(token);
+        assertEquals("昵称", after.displayName());
+        assertTrue(after.profileCompleted());
+    }
 
     @Test
     void validCredentialsIssueUserSession() {
