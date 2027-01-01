@@ -147,6 +147,22 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 
 无申请返回 `404 RESOURCE_NOT_FOUND`，会话无效返回 `401 UNAUTHENTICATED`，缺少参与者角色或具有运营角色返回 `403 FORBIDDEN`。运行 ROLE-01 的专项测试命令可同时验证查询权限、账号隔离、审核时间和重新申请后的查询结果。
 
+## ROLE-03 运营者查询组织者资格申请列表（REQ-06、REQ-21、UC-27）
+
+通过 AUTH-06 运营入口登录后，携带 `YY_SESSION` 调用 `GET /api/v1/admin/organizer-applications?status=PENDING&page=1&size=20`。只读查询无需 CSRF 请求头。普通入口的旧会话即使后来获得运营者角色也需重新从运营入口登录。
+
+| 参数 | 规则 |
+| --- | --- |
+| `status` | 可选，取值为 `PENDING`、`APPROVED`、`REJECTED`。省略时查询全部状态。 |
+| `page` | 从 1 开始，默认 1。 |
+| `size` | 每页 1～20 条，默认 20。 |
+
+成功返回 `200`，包含 `items`、`page`、`size`、`total` 和 `totalPages`。先按状态筛选，再按提交时间倒序分页，时间相同时按申请 ID 倒序。超过末页时返回空数组并保留筛选后的总数。每项字段与 ROLE-02 一致，审核处置记录接入前 `reviewConclusion` 为 `null`。响应禁止缓存。
+
+会话无效或账号已封禁返回 `401 UNAUTHENTICATED`，普通入口会话或已失去运营权限返回 `403 FORBIDDEN`。状态非法或分页越界返回 `422 FIELD_INVALID`，分页类型错误返回 `400 INVALID_REQUEST`。
+
+在测试用 PostgreSQL 上执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerReviewControllerTest,OrganizerReviewEndpointTest" test` 可验证权限、筛选、分页及同一提交时间下的排序。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
