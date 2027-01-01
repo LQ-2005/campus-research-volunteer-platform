@@ -1,0 +1,54 @@
+package org.yanyuan.volunteer.account.service;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.yanyuan.volunteer.account.dto.OrganizerApplication;
+import org.yanyuan.volunteer.account.dto.OrganizerApplicationCreateRequest;
+import org.yanyuan.volunteer.account.mapper.OrganizerRequestRepository;
+
+@Service
+public class OrganizerQualificationService {
+    private final AuthService auth;
+    private final OrganizerRequestRepository requests;
+    private final Cache<UUID, AtomicInteger> attempts = Caffeine.newBuilder()
+            .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
+
+    public OrganizerQualificationService(AuthService auth, OrganizerRequestRepository requests) {
+        this.auth = auth;
+        this.requests = requests;
+    }
+
+    @Transactional
+    public OrganizerApplication apply(String token, OrganizerApplicationCreateRequest request) {
+        var actor = auth.current(token);
+        if (!actor.roles().contains("PARTICIPANT") || actor.roles().contains("ADMIN")) {
+            throw new ForbiddenException();
+        }
+        if (attempts.get(actor.accountId(), key -> new AtomicInteger()).incrementAndGet() > 60) {
+            throw new TooManyAttemptsException();
+        }
+        if (actor.roles().contains("ORGANIZER")) {
+            throw new StateConflictException("当前账号已具备组织者资格");
+        }
+        String statement = request.statement();
+        if (statement == null || statement.isBlank() || statement.indexOf(0) >= 0
+                || statement.codePointCount(0, statement.length()) > 500) {
+            throw new InvalidStatementException();
+        }
+        return requests.save(actor.accountId(), statement.strip())
+                .orElseThrow(() -> new StateConflictException("已有待审核的组织者资格申请"));
+    }
+
+    public static class StateConflictException extends RuntimeException {
+        StateConflictException(String message) { super(message); }
+    }
+
+    public static class InvalidStatementException extends RuntimeException {}
+    public static class ForbiddenException extends RuntimeException {}
+    public static class TooManyAttemptsException extends RuntimeException {}
+}
