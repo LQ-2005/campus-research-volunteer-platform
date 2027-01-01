@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.account;
 
+import org.yanyuan.volunteer.audit.service.AuditService;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -34,6 +35,7 @@ class OrganizerApplicationControllerTest {
     private final Cookie session = new Cookie("YY_SESSION", "session");
     @Autowired MockMvc mvc;
     @MockitoBean AuthService auth;
+    @MockitoBean AuditService audit;
     @MockitoBean OrganizerRequestRepository requests;
     @MockitoBean AccountRepository accounts;
     @MockitoBean ReviewConclusions conclusions;

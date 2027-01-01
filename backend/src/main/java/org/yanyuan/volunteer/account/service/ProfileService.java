@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.account.service;
 
+import org.slf4j.LoggerFactory;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.nio.ByteBuffer;
@@ -33,6 +34,12 @@ public class ProfileService {
         this.auth = auth;
         this.profiles = profiles;
         this.phoneKey = phoneKey;
+        if (phoneKey.isBlank()) {
+            LoggerFactory.getLogger(ProfileService.class).warn(
+                    "未配置 PROFILE_PHONE_KEY，保存档案或读取已有手机号前请配置密钥并重启服务");
+        } else {
+            key(); // 启动时检查已配置密钥的格式和长度
+        }
     }
 
     // 完整度、基础信息和时段必须来自同一份快照。
@@ -62,7 +69,7 @@ public class ProfileService {
     private AuthService.CurrentUser requireParticipant(String sessionToken) {
         var actor = auth.current(sessionToken);
         if (!actor.roles().contains("PARTICIPANT") && !actor.roles().contains("ORGANIZER")) {
-            throw new ForbiddenException();
+            throw new ForbiddenException(actor.accountId());
         }
         return actor;
     }
@@ -93,8 +100,13 @@ public class ProfileService {
     }
 
     private SecretKeySpec key() {
-        byte[] key = Base64.getDecoder().decode(phoneKey);
-        if (key.length != 32) throw new IllegalStateException("档案密钥配置无效");
+        byte[] key;
+        try {
+            key = Base64.getDecoder().decode(phoneKey);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("PROFILE_PHONE_KEY 需要有效的 Base64 编码");
+        }
+        if (key.length != 32) throw new IllegalStateException("PROFILE_PHONE_KEY 解码后必须为 32 字节");
         return new SecretKeySpec(key, "AES");
     }
 
@@ -113,5 +125,8 @@ public class ProfileService {
     }
 
     public static class TooManyUpdatesException extends RuntimeException {}
-    public static class ForbiddenException extends RuntimeException {}
+    public static class ForbiddenException extends RuntimeException {
+        public final UUID actor;
+        ForbiddenException(UUID actor) { this.actor = actor; }
+    }
 }

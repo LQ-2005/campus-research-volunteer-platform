@@ -1,5 +1,7 @@
 package org.yanyuan.volunteer.account.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import org.yanyuan.volunteer.audit.service.AuditService;
 import io.swagger.v3.oas.annotations.Operation;
 import java.util.List;
 import java.util.UUID;
@@ -25,7 +27,10 @@ public class OrganizerApplicationController {
     private static final Logger log = LoggerFactory.getLogger(OrganizerApplicationController.class);
     private final OrganizerQualificationService qualifications;
 
-    public OrganizerApplicationController(OrganizerQualificationService qualifications) {
+    private final AuditService audit;
+
+    public OrganizerApplicationController(OrganizerQualificationService qualifications, AuditService audit) {
+        this.audit = audit;
         this.qualifications = qualifications;
     }
 
@@ -51,8 +56,10 @@ public class OrganizerApplicationController {
     }
 
     @ExceptionHandler(OrganizerQualificationService.ForbiddenException.class)
-    ResponseEntity<ApplicationError> forbidden() {
-        return error(403, "FORBIDDEN", "仅参与者可访问组织者资格申请", null);
+    ResponseEntity<ApplicationError> forbidden(OrganizerQualificationService.ForbiddenException ex, HttpServletRequest request) {
+        var response = error(403, "FORBIDDEN", "仅参与者可访问组织者资格申请", null);
+        audit.recordAccessDenied(ex.actor, "POST".equals(request.getMethod()) ? "ROLE-01" : "ROLE-02", response.getBody().traceId());
+        return response;
     }
 
     @ExceptionHandler(OrganizerQualificationService.ApplicationNotFoundException.class)

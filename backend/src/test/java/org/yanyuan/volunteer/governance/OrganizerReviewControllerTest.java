@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.governance;
 
+import java.util.UUID;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -69,9 +70,13 @@ class OrganizerReviewControllerTest {
 
     @Test
     void ordinarySessionCannotQueryEvenWithClaimedRole() throws Exception {
+        UUID actor = UUID.randomUUID();
+        when(auth.current("user")).thenReturn(new AuthService.CurrentUser(
+                actor, null, List.of("PARTICIPANT"), "ACTIVE", false, false, false));
         mvc.perform(get(PATH).cookie(new Cookie("YY_SESSION", "user")).param("role", "ADMIN"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"))
                 .andExpect(header().string("Cache-Control", "no-store"));
+        verify(audit).recordAccessDenied(eq(actor), eq("ROLE-03"), any(UUID.class));
         verifyNoInteractions(qualifications);
     }
 }

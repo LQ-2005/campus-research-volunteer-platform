@@ -130,6 +130,11 @@ class ProfileEndpointTest {
     void rechecksRolesAndRevokesBannedSession() throws Exception {
         jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ?", id);
         mvc.perform(get(PATH).cookie(session)).andExpect(status().isForbidden());
+        mvc.perform(update("{}")).andExpect(status().isForbidden());
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT count(DISTINCT action) FROM audit_event
+                WHERE actor_id=? AND action IN ('PROF-01', 'PROF-02') AND result='DENIED'
+                """, Integer.class, id));
         jdbc.update("UPDATE account SET status = 'BANNED' WHERE id = ?", id);
         mvc.perform(get(PATH).cookie(session)).andExpect(status().isUnauthorized());
         jdbc.update("UPDATE account SET status = 'ACTIVE' WHERE id = ?", id);

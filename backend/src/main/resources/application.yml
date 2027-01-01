@@ -21,6 +21,8 @@ springdoc:
       enabled: true
 
 app:
+  notification:
+    preferences-enabled: ${NOTIFICATION_PREFERENCES_ENABLED:false}
   profile:
     phone-key: ${PROFILE_PHONE_KEY:}
   oauth:

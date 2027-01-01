@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.SessionStore;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.notification.preferences-enabled=true")
 @AutoConfigureMockMvc
 @Transactional
 class NotificationPreferenceEndpointTest {

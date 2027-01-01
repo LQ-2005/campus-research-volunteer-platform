@@ -1,5 +1,7 @@
 package org.yanyuan.volunteer.account.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import org.yanyuan.volunteer.audit.service.AuditService;
 import java.util.List;
 import java.util.UUID;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +28,10 @@ public class ProfileController {
     private static final Logger log = LoggerFactory.getLogger(ProfileController.class);
     private final ProfileService profiles;
 
-    public ProfileController(ProfileService profiles) {
+    private final AuditService audit;
+
+    public ProfileController(ProfileService profiles, AuditService audit) {
+        this.audit = audit;
         this.profiles = profiles;
     }
 
@@ -67,8 +72,10 @@ public class ProfileController {
     }
 
     @ExceptionHandler(ProfileService.ForbiddenException.class)
-    ResponseEntity<ProfileError> forbidden() {
-        return error(403, "FORBIDDEN", "当前账号无权访问参与者档案");
+    ResponseEntity<ProfileError> forbidden(ProfileService.ForbiddenException ex, HttpServletRequest request) {
+        var response = error(403, "FORBIDDEN", "当前账号无权访问参与者档案");
+        audit.recordAccessDenied(ex.actor, "PUT".equals(request.getMethod()) ? "PROF-02" : "PROF-01", response.getBody().traceId());
+        return response;
     }
 
     @ExceptionHandler(Exception.class)

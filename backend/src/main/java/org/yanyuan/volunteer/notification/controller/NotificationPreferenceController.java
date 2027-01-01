@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.notification.controller;
 
+import org.springframework.beans.factory.annotation.Value;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,7 +32,11 @@ public class NotificationPreferenceController {
     private static final Logger log = LoggerFactory.getLogger(NotificationPreferenceController.class);
     private final NotificationPreferenceService preferences;
 
-    public NotificationPreferenceController(NotificationPreferenceService preferences) {
+    private final boolean enabled;
+
+    public NotificationPreferenceController(NotificationPreferenceService preferences,
+            @Value("${app.notification.preferences-enabled:false}") boolean enabled) {
+        this.enabled = enabled;
         this.preferences = preferences;
     }
 
@@ -40,6 +45,7 @@ public class NotificationPreferenceController {
     public ResponseEntity<AccountService.NotificationPreference> updateNotificationPreferences(
             @CookieValue(name = "YY_SESSION", required = false) String token,
             @Valid @RequestBody NotificationPreferenceRequest request) {
+        if (!enabled) throw new PreferencesDisabledException();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(preferences.update(token, request.mailEnabled()));
     }
@@ -61,6 +67,13 @@ public class NotificationPreferenceController {
         }
 
         @Override public String toString() { return "NotificationPreferenceRequest[redacted]"; }
+    }
+
+    private static class PreferencesDisabledException extends RuntimeException {}
+
+    @ExceptionHandler(PreferencesDisabledException.class)
+    ResponseEntity<PreferenceError> disabled() {
+        return error(404, "RESOURCE_NOT_FOUND", "功能暂未开放", null);
     }
 
     @ExceptionHandler(AuthService.UnauthenticatedException.class)

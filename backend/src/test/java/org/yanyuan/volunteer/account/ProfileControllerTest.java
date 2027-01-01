@@ -1,5 +1,7 @@
 package org.yanyuan.volunteer.account;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.yanyuan.volunteer.audit.service.AuditService;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -30,12 +32,18 @@ class ProfileControllerTest {
     @BeforeEach
     void setup() {
         var service = new ProfileService(auth, profiles, ProfilePhones.key());
-        mvc = MockMvcBuilders.standaloneSetup(new ProfileController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new ProfileController(service, mock(AuditService.class))).build();
     }
 
     private void signedIn(String role, boolean complete) {
         when(auth.current("session")).thenReturn(new AuthService.CurrentUser(
                 owner, "nickname", List.of(role), "ACTIVE", complete, false, false));
+    }
+
+    @Test
+    void invalidPhoneKeyIsRejectedAtStartup() {
+        assertThrows(IllegalStateException.class, () -> new ProfileService(auth, profiles, "invalid!"));
+        assertThrows(IllegalStateException.class, () -> new ProfileService(auth, profiles, "AQID"));
     }
 
     @Test

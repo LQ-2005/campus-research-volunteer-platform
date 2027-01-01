@@ -99,8 +99,10 @@ public class OrganizerReviewController {
     }
 
     @ExceptionHandler(OrganizerReviewService.ForbiddenException.class)
-    ResponseEntity<ReviewError> forbidden() {
-        return error(403, "FORBIDDEN", "仅运营者可查看组织者资格申请列表", null);
+    ResponseEntity<ReviewError> forbidden(OrganizerReviewService.ForbiddenException ex) {
+        var response = error(403, "FORBIDDEN", "仅运营者可查看组织者资格申请列表", null);
+        audit.recordAccessDenied(ex.actor, "ROLE-03", response.getBody().traceId());
+        return response;
     }
 
     @ExceptionHandler(OrganizerReviewService.InvalidQueryException.class)

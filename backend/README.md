@@ -2,15 +2,16 @@
 
 在仓库根目录打开 PowerShell 7，使用 Java 21、Maven 和 Docker Compose。先用 `mvn -version` 确认 Maven 正在使用的 Java 版本。
 
-本地 PostgreSQL 和 Spring Boot 共用环境变量 `DB_PASSWORD`。首次初始化时自行设置密码。已有数据卷请使用原数据库密码，修改环境变量不会重置卷中的密码。在同一个终端执行以下命令。
+本地 PostgreSQL 和 Spring Boot 共用环境变量 `DB_PASSWORD`。首次初始化时自行设置密码。已有数据卷请使用原数据库密码，修改环境变量不会重置卷中的密码。档案读写还需要服务端密钥 `PROFILE_PHONE_KEY`。首次部署用密码管理工具生成 32 字节随机值，以 Base64 格式安全保存，已有环境沿用原密钥。请勿提交到仓库，也不要每次启动重新生成。缺少密钥时启动日志会告警，格式或长度错误时启动失败。在同一个终端执行以下命令。
 
 ```powershell
 $env:DB_PASSWORD = Read-Host 'PostgreSQL password' -MaskInput
+$env:PROFILE_PHONE_KEY = Read-Host 'Profile phone key (Base64)' -MaskInput
 docker compose up -d --wait postgres
 mvn -f backend/pom.xml spring-boot:run
 ```
 
-使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置同一个 `DB_PASSWORD`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
+使用 IntelliJ IDEA 时，刷新 Maven 项目，在本地运行配置中设置相同的 `DB_PASSWORD` 和 `PROFILE_PHONE_KEY`，重启 `VolunteerApplication`。不要提交包含密码的运行配置。本地 Compose 只在回环地址发布数据库端口。后端默认连接 `localhost:5432/campus`，其他环境可通过 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。
 
 ## AUTH-04 GitHub 授权入口
 
@@ -116,6 +117,8 @@ V5 按数据字典新增 `profile`、`profile_tag` 和 `availability`。未建�
 读取已加密手机号需由服务端注入 `PROFILE_PHONE_KEY`（32 字节随机密钥的 Base64 编码）。`phone_cipher` 采用 AES-256-GCM，依次存放 12 字节随机 IV、密文和 16 字节认证标签，附加认证数据为账号 UUID 的小写标准字符串（UTF-8）。无手机号时无需密钥。已有密文但密钥缺失或认证失败时返回通用 500。
 
 ## PREF-01 设置邮件通知开关（REQ-13、UC-14）
+
+按接口契约 §3.9，v0.1 和 v0.2 默认关闭。合法请求在关闭时返回 `404 RESOURCE_NOT_FOUND`，不写入偏好。v0.3 或专项联调环境设置 `NOTIFICATION_PREFERENCES_ENABLED=true` 后重启服务启用。
 
 登录后向 `PUT /api/v1/me/notification-preferences` 发送 `{"mailEnabled":true}` 开启邮件通知，传 `false` 关闭。携带 `YY_SESSION`、登录后最新的 `XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头。成功返回 200，可通过 `GET /api/v1/me` 的 `mailNotificationEnabled` 读回。
 

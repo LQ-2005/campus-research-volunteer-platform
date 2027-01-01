@@ -67,7 +67,7 @@ public class OrganizerQualificationService implements QualificationAccess {
     private AuthService.CurrentUser participant(String token) {
         var actor = auth.current(token);
         if (!actor.roles().contains("PARTICIPANT") || actor.roles().contains("ADMIN")) {
-            throw new ForbiddenException();
+            throw new ForbiddenException(actor.accountId());
         }
         return actor;
     }
@@ -105,6 +105,9 @@ public class OrganizerQualificationService implements QualificationAccess {
 
     public static class ApplicationNotFoundException extends RuntimeException {}
     public static class InvalidStatementException extends RuntimeException {}
-    public static class ForbiddenException extends RuntimeException {}
+    public static class ForbiddenException extends RuntimeException {
+        public final UUID actor;
+        ForbiddenException(UUID actor) { this.actor = actor; }
+    }
     public static class TooManyAttemptsException extends RuntimeException {}
 }

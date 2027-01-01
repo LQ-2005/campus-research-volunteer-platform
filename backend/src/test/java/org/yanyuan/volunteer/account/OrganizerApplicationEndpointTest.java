@@ -47,6 +47,7 @@ class OrganizerApplicationEndpointTest {
     @AfterEach
     void cleanup() {
         sessions.revoke(token);
+        jdbc.update("DELETE FROM audit_event WHERE actor_id = ?", id);
         jdbc.update("DELETE FROM organizer_request WHERE applicant_id = ?", id);
         jdbc.update("DELETE FROM role_assignment WHERE account_id = ?", id);
         jdbc.update("DELETE FROM account WHERE id = ?", id);
@@ -144,7 +145,15 @@ class OrganizerApplicationEndpointTest {
     @Test
     void revokedOrBannedAccountCannotUseOldSession() throws Exception {
         jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ?", id);
-        mvc.perform(submit("申请")).andExpect(status().isForbidden());
+        var denied = mvc.perform(submit("申请")).andExpect(status().isForbidden()).andReturn().getResponse();
+        String requestId = jdbc.queryForObject(
+                "SELECT request_id::text FROM audit_event WHERE actor_id=? AND action='ROLE-01' AND result='DENIED'",
+                String.class, id);
+        assertTrue(denied.getContentAsString().contains(requestId));
+        mvc.perform(get(PATH).cookie(new Cookie("YY_SESSION", token))).andExpect(status().isForbidden());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM audit_event WHERE actor_id=? AND action='ROLE-02' AND result='DENIED'",
+                Integer.class, id));
         jdbc.update("UPDATE account SET status = 'BANNED' WHERE id = ?", id);
         mvc.perform(submit("申请")).andExpect(status().isUnauthorized());
         assertTrue(sessions.find(token).isEmpty());

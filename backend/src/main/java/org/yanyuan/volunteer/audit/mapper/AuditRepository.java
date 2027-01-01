@@ -12,11 +12,11 @@ public class AuditRepository {
         this.jdbc = jdbc;
     }
 
-    public void appendPublishDenied(UUID actor, UUID traceId) {
+    public void appendAccessDenied(UUID actor, String action, String reason, UUID traceId) {
         jdbc.update("""
                 INSERT INTO audit_event(id, actor_id, action, result, reason, request_id)
-                VALUES (?, ?, 'OPP-03', 'DENIED', '无有效组织者发布权限', ?)
-                """, UUID.randomUUID(), actor, traceId);
+                VALUES (?, ?, ?, 'DENIED', ?, ?)
+                """, UUID.randomUUID(), actor, action, reason, traceId);
     }
 
     public void append(UUID actor, UUID decision, String result, String reason, UUID traceId) {
