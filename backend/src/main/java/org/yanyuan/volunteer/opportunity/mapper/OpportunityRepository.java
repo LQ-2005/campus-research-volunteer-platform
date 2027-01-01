@@ -1,11 +1,17 @@
 package org.yanyuan.volunteer.opportunity.mapper;
 
 import java.sql.Timestamp;
+import java.time.OffsetDateTime;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest;
+import org.yanyuan.volunteer.opportunity.dto.OpportunityFilter;
+import org.yanyuan.volunteer.opportunity.dto.OpportunitySummary;
+import org.yanyuan.volunteer.opportunity.dto.PageOfOpportunitySummaries;
 
 @Repository
 public class OpportunityRepository {
@@ -13,6 +19,71 @@ public class OpportunityRepository {
 
     public OpportunityRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public PageOfOpportunitySummaries search(OpportunityFilter filter) {
+        var args = new ArrayList<Object>();
+        var where = new StringBuilder(" WHERE o.status IN ('RECRUITING', 'IN_PROGRESS', 'ENDED')");
+        if (filter.type() != null) {
+            where.append(" AND o.kind = ?");
+            args.add(filter.type());
+        }
+        if (!filter.keyword().isEmpty()) {
+            // 按字面匹配，用户输入的 % 和 _ 不作为通配符。
+            where.append(" AND (strpos(lower(o.title), lower(?)) > 0 OR strpos(lower(o.description), lower(?)) > 0)");
+            args.add(filter.keyword());
+            args.add(filter.keyword());
+        }
+        if (filter.timeFrom() != null || filter.timeTo() != null) {
+            // 两个边界必须命中同一时段，不把多时段之间的空档当作活动时间。
+            where.append(" AND EXISTS (SELECT 1 FROM schedule s WHERE s.opportunity_id = o.id");
+            if (filter.timeFrom() != null) {
+                where.append(" AND s.ends_at > ?");
+                args.add(Timestamp.from(filter.timeFrom()));
+            }
+            if (filter.timeTo() != null) {
+                where.append(" AND s.starts_at <= ?");
+                args.add(Timestamp.from(filter.timeTo()));
+            }
+            where.append(")");
+        }
+        long total = jdbc.queryForObject("SELECT count(*) FROM opportunity o" + where, Long.class, args.toArray());
+        long offset = (filter.page() - 1L) * filter.size();
+        long pages = Math.ceilDiv(total, filter.size());
+        if (offset >= total) {
+            return new PageOfOpportunitySummaries(List.of(), filter.page(), filter.size(), total, pages);
+        }
+
+        // 先按活动分页，再批量取得本页的时段摘要。无时段的问卷也可按类型或关键词检索。
+        args.add(filter.size());
+        args.add(offset);
+        var items = jdbc.query("""
+                WITH selected AS (
+                    SELECT o.id, o.title, o.kind, o.status, o.capacity, o.capacity - o.occupied AS remaining,
+                           o.application_mode, (o.status = 'ENDED') AS ended,
+                           (SELECT min(s.starts_at) FROM schedule s WHERE s.opportunity_id = o.id) AS start_at
+                    FROM opportunity o
+                """ + where + """
+
+                    ORDER BY ended, start_at NULLS LAST, o.id LIMIT ? OFFSET ?
+                )
+                SELECT p.*, summary.end_at, summary.location, COALESCE(t.candidate_pool, false) AS candidate_pool
+                FROM selected p
+                LEFT JOIN template t ON t.opportunity_id = p.id
+                LEFT JOIN LATERAL (
+                    SELECT max(s.ends_at) AS end_at, (array_agg(s.location ORDER BY s.starts_at, s.ends_at))[1] AS location
+                    FROM schedule s WHERE s.opportunity_id = p.id
+                ) summary ON true
+                ORDER BY p.ended, p.start_at NULLS LAST, p.id
+                """, (rs, row) -> {
+            var start = rs.getObject("start_at", OffsetDateTime.class);
+            var end = rs.getObject("end_at", OffsetDateTime.class);
+            return new OpportunitySummary(rs.getObject("id", UUID.class), rs.getString("title"),
+                    rs.getString("kind"), rs.getString("status"), start == null ? null : start.toInstant(),
+                    end == null ? null : end.toInstant(), rs.getString("location"), rs.getObject("capacity", Integer.class),
+                    rs.getObject("remaining", Integer.class), rs.getString("application_mode"), rs.getBoolean("candidate_pool"));
+        }, args.toArray());
+        return new PageOfOpportunitySummaries(items, filter.page(), filter.size(), total, pages);
     }
 
     public Instant currentTime() {

@@ -236,6 +236,27 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 
 使用测试库执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunityPublishEndpointTest,OpportunityMigrationTest,HealthEndpointTest" test`，验证发布、权限、时间边界、事务回滚、迁移和就绪检查。
 
+## OPP-01 浏览与筛选活动列表（REQ-01、REQ-04、UC-04）
+
+携带有效 `YY_SESSION` 调用 `GET /api/v1/opportunities`，无需 CSRF 请求头。参与者、组织者和运营者均可访问。账号须正常，无需完成档案或满足报名资格。示例请求如下。
+
+```http
+GET /api/v1/opportunities?type=VOLUNTEER&keyword=图书&timeFrom=2030-05-01T00:00:00Z&timeTo=2030-05-31T23:59:59Z&page=1&size=20
+```
+
+| 可选参数 | 规则 |
+| --- | --- |
+| `type` | `RESEARCH`、`VOLUNTEER` 或 `SURVEY`，省略时不限类型。 |
+| `keyword` | 去除首尾空白后在标题或描述中做不区分大小写的子串匹配。空白不筛选，百分号和下划线按字面匹配。 |
+| `timeFrom`、`timeTo` | RFC 3339 时间，可仅传一端。时区偏移中的加号需编码为 `%2B`。同一时段须满足结束晚于下界、开始不晚于上界。多时段命中只计一次，无时段的问卷仅在未指定时间时参与检索。 |
+| `page`、`size` | 从第 1 页开始，默认每页 20 条，允许 1～20 条。 |
+
+成功返回 `200` 和 `items`、`page`、`size`、`total`、`totalPages`。仅返回 `RECRUITING`、`IN_PROGRESS`、`ENDED`，已结束排最后。组内按最早开始时间升序，无时段排在组末，同一时间按活动 ID 升序。无匹配时总数和页数均为 0，超出末页时保留筛选后的总数并返回空数组。
+
+摘要使用全部时段的最早开始、最晚结束和首个时段的地点。剩余名额为活动容量减去已占名额。列表不返回问卷地址或联系方式。会话无效或账号封禁返回 `401 UNAUTHENTICATED`，时间范围倒置返回 `422 TIME_RANGE_INVALID`，类型、时间格式及分页参数非法返回 `422 FIELD_INVALID`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunitySearchEndpointTest" test`，验证发布后跨账号检索、可见状态、组合筛选、时段去重和 500 条数据分页。NFR-02 性能复测需在隔离库中准备 500 条公开活动，登录后每页请求 20 条，预热后轮询 25 页，统计 HTTP 响应时间 P95 和错误率。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
@@ -250,7 +271,7 @@ V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：�
 
 ## 后端 CI
 
-涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、活动发布、就绪检查及迁移约束测试。活动检索需单独验收。
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、活动发布与检索、就绪检查及迁移约束测试。
 
 ## 项目结构
 
