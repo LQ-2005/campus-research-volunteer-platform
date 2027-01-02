@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V9 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V9 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V10 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V10 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -180,7 +180,7 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 - 无有效会话返回 401，非运营入口或无运营权限返回 `403 FORBIDDEN`，CSRF 校验失败返回 403。禁止审核本人申请（`422 SELF_ACTION_NOT_ALLOWED`）。
 - 请求格式错误返回 400，字段非法返回 `422 FIELD_INVALID`，申请不存在返回 `404 RESOURCE_NOT_FOUND`，重复或并发审核仅第一次成功，后续返回 `409 STATE_CONFLICT`。单实例每名运营者每分钟最多 60 次，超限返回 429 和 `Retry-After: 60`。
 - V7 新增 C21 处置、C16 审计和 C17 站内通知表。按账号 ID 顺序加锁后复核权限和申请归属。申请、角色、处置、成功审计及驳回通知同事务提交。越权拒绝在回滚后独立审计。资格申请通过 `decision.request_id` 关联，审计通过 `decision_id` 关联处置。
-- `decision.report_id` 和 `audit_event.application_id` 保留可空，待对应举报表、活动报名表建立后补外键。当前仅写入驳回站内通知，通知中心和邮件投递属于后续版本。
+- `decision.report_id` 保留可空，待举报表建立后补外键。V10 已补充 `audit_event.application_id` 到报名表的外键。当前仅写入驳回站内通知，通知中心和邮件投递属于后续版本。
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerDecisionEndpointTest,HealthEndpointTest" test`，验证并发审核、权限、通知、结论回读、审计失败回滚及 V7 就绪检查。
 
@@ -308,6 +308,18 @@ V9 按 C09 创建 `survey_entry`。详情只返回布尔值 `surveyEntry`，不�
 - 无有效会话返回 `401 UNAUTHENTICATED`。角色无权限、目标人群不匹配或范围配置损坏返回 `403 FORBIDDEN` 并记录审计。
 - ID 无效、非问卷活动、非公开活动或入口不存在返回 `404 RESOURCE_NOT_FOUND`。
 - 已截止、结束或撤销返回 `409 STATE_CONFLICT`。链接格式无效或协议不是 HTTP(S) 返回 `422 LINK_PROTOCOL_INVALID`。
+
+## OPP-05 撤销活动（UC-19）
+
+启动前设置 `OPPORTUNITY_WITHDRAW_ENABLED=true` 启用撤销，默认关闭。组织者携带 `YY_SESSION` 和 CSRF 令牌发送 `POST /api/v1/opportunities/{opportunityId}/withdraw`，无需请求体。
+
+只允许撤销本人发布且处于 `RECRUITING` 的活动。调研和志愿活动以最早时段开始时间为界，报名截止后、活动开始前仍可撤销。问卷没有时段，当前以截止时间为界。
+
+成功返回 200 和状态为 `WITHDRAWN` 的受限活动详情。V10 新增报名、邀请和候补表。撤销在同一事务内释放名额，将待处理和已确认报名、待处理邀请标为 `INVALIDATED`，将等待中的候补标为 `EXPIRED`，并写入审计。保留历史记录，撤销后无法再获取问卷跳转链接。
+
+- 无有效会话返回 401。CSRF 校验失败、资格不足或非本人活动返回 403。越权撤销会记录审计。
+- 开关关闭或活动不存在返回 404。活动已开始、问卷已截止或重复撤销返回 `409 STATE_CONFLICT`。
+- 与发布接口共用账号限流，超过每分钟 60 次返回 429。
 
 ## V3 活动与时段约束（#79）
 

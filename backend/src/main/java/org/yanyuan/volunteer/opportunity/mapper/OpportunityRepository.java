@@ -105,6 +105,22 @@ public class OpportunityRepository {
                 rs.getString("eligibility"), rs.getString("materials")), id).stream().findFirst();
     }
 
+    public Optional<UUID> lockOwner(UUID id) {
+        return jdbc.query("SELECT owner_id FROM opportunity WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getObject("owner_id", UUID.class), id).stream().findFirst();
+    }
+
+    public boolean withdraw(UUID id) {
+        // 拿到行锁后按数据库实时时钟判断。线下活动按首次开始，问卷没有时段，按截止时间判断。
+        return jdbc.update("""
+                UPDATE opportunity o SET status = 'WITHDRAWN', occupied = 0
+                WHERE o.id = ? AND o.status = 'RECRUITING'
+                  AND CASE WHEN o.kind = 'SURVEY' THEN o.deadline_at
+                           ELSE (SELECT min(starts_at) FROM schedule WHERE opportunity_id = o.id)
+                      END > clock_timestamp()
+                """, id) == 1;
+    }
+
     public Instant currentTime() {
         return jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant();
     }

@@ -157,6 +157,17 @@ class OpportunityDetailEndpointTest {
         assertTrue(sessions.find(session.getValue()).isEmpty());
     }
 
+    @Test
+    void withdrawalIsDisabledByDefault() throws Exception {
+        activity("RECRUITING");
+        String path = PATH + "/" + id + "/withdraw";
+        var csrf = mvc.perform(options(path)).andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(csrf);
+        mvc.perform(post(path).cookie(session, csrf).header("X-XSRF-TOKEN", csrf.getValue()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        detail(id).andExpect(jsonPath("$.status").value("RECRUITING"));
+    }
+
     private void survey(String audience) {
         jdbc.update("""
                 INSERT INTO opportunity(id, owner_id, kind, title, description, status, deadline_at)

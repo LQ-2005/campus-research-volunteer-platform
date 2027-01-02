@@ -54,6 +54,24 @@ class OpportunityMigrationTest {
     }
 
     @Test
+    void upgradeFromV9PreservesActivitiesAndAllowsOnlyOneActiveApplication() {
+        flyway("9").migrate();
+        addOwner();
+        UUID id = insert("VOLUNTEER", 5, 0, "DIRECT", "原有活动");
+        var upgrade = flyway("10");
+        assertEquals(1, upgrade.migrate().migrationsExecuted);
+        upgrade.validate();
+        assertEquals(0, upgrade.migrate().migrationsExecuted);
+        String sql = """
+                INSERT INTO application(id, opportunity_id, participant_id, status, template_version)
+                VALUES (?, ?, ?, ?, 1)
+                """;
+        jdbc.update(sql, UUID.randomUUID(), id, owner, "INVALIDATED");
+        jdbc.update(sql, UUID.randomUUID(), id, owner, "PENDING");
+        assertThrows(DataAccessException.class, () -> jdbc.update(sql, UUID.randomUUID(), id, owner, "CONFIRMED"));
+    }
+
+    @Test
     void upgradeToV9PreservesActivitiesAndEnforcesSurveyEntryOwnership() {
         flyway("8").migrate();
         addOwner();

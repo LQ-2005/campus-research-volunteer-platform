@@ -21,6 +21,8 @@ springdoc:
       enabled: true
 
 app:
+  opportunity:
+    withdraw-enabled: ${OPPORTUNITY_WITHDRAW_ENABLED:false}
   profile:
     phone-key: ${PROFILE_PHONE_KEY:}
   oauth:

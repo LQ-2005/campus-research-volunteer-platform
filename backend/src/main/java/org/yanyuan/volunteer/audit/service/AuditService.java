@@ -14,6 +14,16 @@ public class AuditService {
         this.events = events;
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordWithdrawal(UUID actor, UUID opportunity) {
+        events.appendWithdrawal(actor, opportunity, UUID.randomUUID(), "SUCCESS", "组织者撤销活动");
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordWithdrawalDenied(UUID actor, UUID opportunity, UUID traceId) {
+        events.appendWithdrawal(actor, opportunity, traceId, "DENIED", "无活动撤销权限");
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordRedirectDenied(UUID actor, UUID opportunity, UUID traceId) {
         events.appendRedirectDenied(actor, opportunity, traceId);

@@ -41,10 +41,14 @@ public class OpportunityService {
     AccountAccess.Publisher requirePublisher(String token) {
         var actor = accounts.lockPublisher(token);
         if (!actor.canPublish()) throw new ForbiddenException(actor.accountId());
-        if (attempts.get(actor.accountId(), key -> new AtomicInteger()).incrementAndGet() > 60) {
+        countAttempt(actor.accountId());
+        return actor;
+    }
+
+    void countAttempt(UUID account) {
+        if (attempts.get(account, key -> new AtomicInteger()).incrementAndGet() > 60) {
             throw new TooManyAttemptsException();
         }
-        return actor;
     }
 
     @Transactional

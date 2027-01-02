@@ -25,6 +25,7 @@ import org.yanyuan.volunteer.opportunity.dto.PageOfOpportunitySummaries;
 import org.yanyuan.volunteer.opportunity.dto.Template.OpportunityType;
 import org.yanyuan.volunteer.opportunity.service.OpportunityQueryService;
 import org.yanyuan.volunteer.opportunity.service.OpportunityService;
+import org.yanyuan.volunteer.opportunity.service.WithdrawalService;
 
 @RestController
 public class OpportunityController extends PublicationErrors {
@@ -32,8 +33,11 @@ public class OpportunityController extends PublicationErrors {
     private final OpportunityService opportunities;
     private final OpportunityQueryService queries;
     private final AuditService audit;
+    private final WithdrawalService withdrawals;
 
-    public OpportunityController(OpportunityService opportunities, OpportunityQueryService queries, AuditService audit) {
+    public OpportunityController(OpportunityService opportunities, OpportunityQueryService queries, AuditService audit,
+                                 WithdrawalService withdrawals) {
+        this.withdrawals = withdrawals;
         this.opportunities = opportunities;
         this.queries = queries;
         this.audit = audit;
@@ -89,6 +93,31 @@ public class OpportunityController extends PublicationErrors {
             @CookieValue(name = "YY_SESSION", required = false) String token,
             @RequestBody OpportunityCreateRequest request) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(opportunities.publish(token, request));
+    }
+
+    @Operation(operationId = "withdrawOpportunity", summary = "OPP-05 撤销活动", tags = "机会与模板")
+    @PostMapping("/api/v1/opportunities/{opportunityId}/withdraw")
+    public ResponseEntity<OpportunityDetail> withdrawOpportunity(
+            @CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID opportunityId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(withdrawals.withdraw(token, opportunityId));
+    }
+
+    @ExceptionHandler(WithdrawalService.ConflictException.class)
+    ResponseEntity<OpportunityError> withdrawalConflict() {
+        return error(409, "STATE_CONFLICT", "活动已开始或当前状态不允许撤销", null);
+    }
+
+    @ExceptionHandler(WithdrawalService.DeniedException.class)
+    ResponseEntity<OpportunityError> withdrawalDenied(WithdrawalService.DeniedException ex) {
+        var response = error(403, "FORBIDDEN", "仅组织者可撤销本人发布的活动", null);
+        var traceId = response.getBody().traceId();
+        try {
+            audit.recordWithdrawalDenied(ex.actor(), ex.opportunity(), traceId);
+        } catch (RuntimeException failure) {
+            log.error("OPP-05 denied audit failed, traceId={}, exception={}", traceId, failure.getClass().getName());
+        }
+        return response;
     }
 
     @ExceptionHandler(OpportunityService.ForbiddenException.class)
