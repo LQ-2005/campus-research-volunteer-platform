@@ -434,6 +434,18 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=ListMyWaitlistEndpointTest" test`，覆盖权限与会话、实时序号与状态展示、退出后序号重算、跨活动分页倒序及 PROMOTED 条目的补位确认时限。
 
+## MATCH-01 查看匹配推荐（v0.2，REQ-07、UC-06）
+
+参与者携带 `YY_SESSION` 调用 `GET /api/v1/me/matches`，支持 `page`（≥1，默认 1）和 `size`（1~20，默认 20）分页。只读接口，无需 CSRF 与幂等键。受独立开关控制，需设置 `MATCH_ENABLED=true`，关闭时返回 `404 RESOURCE_NOT_FOUND`。
+
+- 档案不完整返回 `200` 空列表且 `profileRequired=true`，不报错；否则返回 `200` 和 `Cache-Control: no-store` 的分页列表：`items`（`opportunityId`、`title`、`type`、`startAt`、`endAt`、`matchScore`、`conflict`）、`page`、`size`、`total`、`totalPages`、`profileRequired=false`。
+- 硬过滤：候选仅限招募中、未截止且时段未开始的活动；资格按报名同一条 `EligibilityPolicy` 策略核对，不满足的机会不出现；有时段的活动每个时段都必须与本人可用窗口（`availability` 且 `available=true`）相交，无时段的问卷不受时段约束。
+- `matchScore` 只影响排序：可用窗口对活动时段时长的覆盖率（0~1，两位小数），无时段问卷为满分；排序为分数降序，同分按开始时间与 ID 稳定排列。
+- `conflict` 恒有值：候选时段与本人 `CONFIRMED` 报名的其他活动重叠时 `hasConflict=true` 并列出 `conflictingOpportunityIds` 与原因（候选自身不计冲突），否则为空列表且原因置空。
+- 无会话返回 `401`，非参与者身份返回 `403`，分页参数越界返回 `422 FIELD_INVALID`（`field` 标明 `page` 或 `size`）。候选与时段在同一只读 `REPEATABLE_READ` 快照内读取。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=MatchEndpointTest" test`，覆盖权限与会话、分页校验、档案不完整提示、资格与时段硬过滤、覆盖率排序、已确认活动冲突标注及分页。该测试类会在开始前清除其他测试遗留的活动数据（本接口全局扫描招募中活动，断言依赖干净数据）。
+
 ## APP-04 取消报名（v0.2，REQ-08、REQ-09）
 
 与 APP-01 共用开关，需设置 `APPLICATION_SUBMIT_ENABLED=true`。参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值 `X-XSRF-TOKEN` 请求头，在 `Idempotency-Key` 放入本次操作新生成的 UUID，请求 `POST /api/v1/applications/{applicationId}/cancel`，无请求体。

@@ -172,6 +172,9 @@ class ListMyWaitlistEndpointTest {
         UUID later = activity(2, 2);
         mvc.perform(join(id, user)).andExpect(status().isCreated());
         mvc.perform(join(later, user)).andExpect(status().isCreated());
+        // 高负载下容器时钟可能停滞，两次入队可能拿到同一时间戳；显式错开 joined_at 使排序确定。
+        jdbc.update("UPDATE waitlist_entry SET joined_at = now() - interval '1 minute' WHERE opportunity_id = ?", id);
+        jdbc.update("UPDATE waitlist_entry SET joined_at = now() WHERE opportunity_id = ?", later);
         // 按加入时间倒序：最近的候补排在最前。
         String response = mvc.perform(get(LIST).cookie(user)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.totalPages").value(1))

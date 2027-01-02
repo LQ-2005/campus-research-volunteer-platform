@@ -31,6 +31,8 @@ app:
     unpublish-enabled: ${OPPORTUNITY_UNPUBLISH_ENABLED:false}
   roster:
     enabled: ${ROSTER_ENABLED:false}
+  match:
+    enabled: ${MATCH_ENABLED:false}
   waitlist:
     enabled: ${WAITLIST_ENABLED:false}
   profile:
