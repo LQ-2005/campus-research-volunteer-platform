@@ -1,6 +1,7 @@
 package org.yanyuan.volunteer.opportunity.mapper;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +14,18 @@ public class ScheduleRepository {
 
     public ScheduleRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public List<Schedule> findByOpportunity(UUID id) {
+        return jdbc.query("""
+                SELECT starts_at, ends_at, location FROM schedule
+                WHERE opportunity_id = ? ORDER BY starts_at, ends_at
+                """, (rs, row) -> {
+            var start = rs.getTimestamp("starts_at").toInstant();
+            var end = rs.getTimestamp("ends_at").toInstant();
+            return new Schedule(start, end, rs.getString("location"),
+                    Math.toIntExact(Duration.between(start, end).toMinutes()));
+        }, id);
     }
 
     public void saveAll(UUID id, List<Schedule> schedules) {

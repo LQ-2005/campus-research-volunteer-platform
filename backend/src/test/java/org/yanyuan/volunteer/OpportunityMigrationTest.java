@@ -54,6 +54,22 @@ class OpportunityMigrationTest {
     }
 
     @Test
+    void upgradeToV9PreservesActivitiesAndEnforcesSurveyEntryOwnership() {
+        flyway("8").migrate();
+        addOwner();
+        UUID id = insert("SURVEY", null, 0, null, "原有问卷");
+        var upgrade = flyway("9");
+        assertEquals(1, upgrade.migrate().migrationsExecuted);
+        upgrade.validate();
+        assertEquals(0, upgrade.migrate().migrationsExecuted);
+        assertEquals("原有问卷", jdbc.queryForObject("SELECT title FROM opportunity WHERE id = ?", String.class, id));
+        String sql = "INSERT INTO survey_entry(opportunity_id, url, audience) VALUES (?, 'https://example.org', '{}')";
+        assertThrows(DataAccessException.class, () -> jdbc.update(sql, UUID.randomUUID()));
+        jdbc.update(sql, id);
+        assertThrows(DataAccessException.class, () -> jdbc.update(sql, id));
+    }
+
+    @Test
     void upgradeToV8PreservesExistingActivityAndEnforcesTemplateConstraints() {
         flyway("7").migrate();
         addOwner();
