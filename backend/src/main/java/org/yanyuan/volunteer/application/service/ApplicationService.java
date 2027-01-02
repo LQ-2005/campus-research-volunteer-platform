@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.AccountAccess;
 import org.yanyuan.volunteer.account.service.AuthService;
+import org.yanyuan.volunteer.application.dto.ApplicationCancelResponse;
 import org.yanyuan.volunteer.application.dto.ApplicationCreateRequest;
 import org.yanyuan.volunteer.application.dto.ApplicationResult;
 import org.yanyuan.volunteer.application.dto.ApplicationResult.ApplicationCreateResponse;
@@ -36,6 +37,9 @@ import org.yanyuan.volunteer.waitlist.service.WaitlistAccess;
 public class ApplicationService {
     private static final Set<String> APPLICATION_STATUSES = Set.of(
             "PENDING", "CONFIRMED", "CANCELLED", "REJECTED", "EXPIRED", "COMPLETED", "ABSENT", "INVALIDATED");
+    // 取消请求没有请求体，同一幂等键只对应一种请求摘要。
+    private static final String NO_BODY_HASH =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     private final AuthService auth;
     private final AccountAccess accounts;
     private final OpportunityAccess activities;
@@ -112,13 +116,67 @@ public class ApplicationService {
         var applicant = accounts.lockApplicant(token, actor);
         if (!participant(applicant.user())) return error(403, "FORBIDDEN", "仅参与者可报名");
         var scope = new IdempotencyRepository.Key(actor, id, key);
-        var replay = requests.begin(scope, request.fingerprint());
+        var replay = requests.begin("APP-01", scope, request.fingerprint(), 201, ApplicationCreateResponse.class);
         if (replay.isPresent()) return replay.get();
 
         var result = activity.isEmpty() ? error(404, "RESOURCE_NOT_FOUND", "活动不存在")
                 : register(applicant, activity.get(), request, key);
-        requests.complete(scope, result);
+        requests.complete("APP-01", scope, result);
         return result;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ApplicationResult cancel(String token, UUID applicationId, UUID key) {
+        var user = auth.current(token);
+        if (!participant(user)) return error(403, "FORBIDDEN", "仅参与者可取消报名");
+        UUID actor = user.accountId();
+        if (attempts.get(actor, k -> new AtomicInteger()).incrementAndGet() > 60) {
+            return error(429, "TOO_MANY_ATTEMPTS", "取消请求过于频繁");
+        }
+
+        // ADR-003：先锁活动，再锁账号，最后锁报名行；拿锁后复核归属与状态。
+        var located = applications.findTarget(applicationId);
+        if (located.isEmpty()) return error(404, "RESOURCE_NOT_FOUND", "报名不存在");
+        var activity = activities.lockSnapshot(located.get().opportunityId());
+        if (activity.isEmpty()) return error(404, "RESOURCE_NOT_FOUND", "报名不存在");
+        var applicant = accounts.lockApplicant(token, actor);
+        if (!participant(applicant.user())) return error(403, "FORBIDDEN", "仅参与者可取消报名");
+        var current = applications.lockTarget(applicationId);
+        if (current.isEmpty()) return error(404, "RESOURCE_NOT_FOUND", "报名不存在");
+        if (!actor.equals(current.get().participantId())) {
+            throw new CancelDeniedException(actor, current.get().opportunityId(), applicationId);
+        }
+        var scope = new IdempotencyRepository.Key(actor, applicationId, key);
+        var replay = requests.begin("APP-04", scope, NO_BODY_HASH, 200, ApplicationCancelResponse.class);
+        if (replay.isPresent()) return replay.get();
+
+        var result = cancel(current.get(), activity.get(), actor, key);
+        requests.complete("APP-04", scope, result);
+        return result;
+    }
+
+    private ApplicationResult cancel(ApplicationRepository.ApplicationTarget application, Snapshot activity,
+                                     UUID actor, UUID key) {
+        String status = application.status();
+        if (!"PENDING".equals(status) && !"CONFIRMED".equals(status)) {
+            return error(409, "STATE_CONFLICT", switch (status) {
+                case "CANCELLED" -> "报名已取消";
+                case "INVALIDATED" -> "该记录不可取消";
+                default -> "当前报名状态不可取消";
+            });
+        }
+        Instant now = activities.now();
+        if (!"RECRUITING".equals(activity.status()) || activity.slots().isEmpty()
+                || !activity.slots().getFirst().startAt().isAfter(now)) {
+            return error(409, "STATE_CONFLICT", "活动已开始或不可取消，请联系组织者");
+        }
+        // 条件更新充当取消、拒绝与超时共用的释放守卫，仅成功改变状态时才释放一次名额。
+        if (!applications.cancel(application.id(), actor)) return error(409, "STATE_CONFLICT", "当前报名状态不可取消");
+        // 活动仍可招募时才登记补位事件；异步补位结果未确定，响应省略 promotedWaitlistEntry。
+        seats.release(activity.id(), application.id(), activity.open(now));
+        audit.cancelled(actor, activity.id(), application.id(), key);
+        return new ApplicationResult(200, new ApplicationCancelResponse(
+                application.id(), "CANCELLED", activity.remaining() + 1, null));
     }
 
     private ApplicationResult register(AccountAccess.Applicant applicant, Snapshot activity,
@@ -163,6 +221,22 @@ public class ApplicationService {
     }
 
     public static class ForbiddenException extends RuntimeException {}
+
+    public static class CancelDeniedException extends RuntimeException {
+        private final UUID actor;
+        private final UUID opportunity;
+        private final UUID application;
+
+        CancelDeniedException(UUID actor, UUID opportunity, UUID application) {
+            this.actor = actor;
+            this.opportunity = opportunity;
+            this.application = application;
+        }
+
+        public UUID actor() { return actor; }
+        public UUID opportunity() { return opportunity; }
+        public UUID application() { return application; }
+    }
 
     public static class InvalidQueryException extends RuntimeException {
         private final String field;

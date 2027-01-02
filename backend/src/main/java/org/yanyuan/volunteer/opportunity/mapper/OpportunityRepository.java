@@ -119,6 +119,14 @@ public class OpportunityRepository {
                 """, count, id, count, id) == 1;
     }
 
+    // 仅在活动锁内、旧状态已确认释放后扣减，确保不出现负数占用。
+    public boolean release(UUID id, int count) {
+        return jdbc.update("""
+                UPDATE opportunity SET occupied = occupied - ?
+                WHERE id = ? AND occupied >= ?
+                """, count, id, count) == 1;
+    }
+
     public boolean unpublish(UUID id) {
         return jdbc.update("""
                 UPDATE opportunity SET status = 'WITHDRAWN', occupied = 0

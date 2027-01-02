@@ -19,4 +19,10 @@ public class CapacityAccess {
         if (count < 1) throw new IllegalArgumentException();
         return activities.occupy(id, count);
     }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean release(UUID id, int count) {
+        if (count < 1) throw new IllegalArgumentException();
+        return activities.release(id, count);
+    }
 }

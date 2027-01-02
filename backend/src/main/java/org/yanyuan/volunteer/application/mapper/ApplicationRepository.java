@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -16,6 +17,8 @@ public class ApplicationRepository {
     public ApplicationRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public record ConfirmedSlot(UUID opportunityId, String title, Instant startAt, Instant endAt) {}
+
+    public record ApplicationTarget(UUID id, UUID opportunityId, UUID participantId, String status) {}
 
     public List<ConfirmedSlot> confirmed(UUID actor, UUID target) {
         return jdbc.query("""
@@ -46,6 +49,31 @@ public class ApplicationRepository {
                 INSERT INTO application(id, opportunity_id, participant_id, status, template_version, submitted_at, deadline)
                 VALUES (?, ?, ?, ?, ?, clock_timestamp(), ?)
                 """, application, id, actor, status, version, deadline == null ? null : Timestamp.from(deadline));
+    }
+
+    public Optional<ApplicationTarget> findTarget(UUID application) {
+        return selectTarget(application, false);
+    }
+
+    public Optional<ApplicationTarget> lockTarget(UUID application) {
+        return selectTarget(application, true);
+    }
+
+    private Optional<ApplicationTarget> selectTarget(UUID application, boolean lock) {
+        String sql = """
+                SELECT id, opportunity_id, participant_id, status FROM application WHERE id = ?
+                """ + (lock ? " FOR UPDATE" : "");
+        return jdbc.query(sql, (rs, row) -> new ApplicationTarget(rs.getObject(1, UUID.class),
+                rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4)), application)
+                .stream().findFirst();
+    }
+
+    // 旧状态条件更新是取消、拒绝与超时共用的释放守卫，只有实际改变一行才允许释放名额。
+    public boolean cancel(UUID application, UUID participant) {
+        return jdbc.update("""
+                UPDATE application SET status = 'CANCELLED'
+                WHERE id = ? AND participant_id = ? AND status IN ('PENDING', 'CONFIRMED')
+                """, application, participant) == 1;
     }
 
     public long countMine(UUID participant, String status) {

@@ -29,19 +29,24 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.yanyuan.volunteer.account.service.AuthService;
+import org.yanyuan.volunteer.application.dto.ApplicationCancelResponse;
 import org.yanyuan.volunteer.application.dto.ApplicationCreateRequest;
 import org.yanyuan.volunteer.application.dto.ApplicationResult;
 import org.yanyuan.volunteer.application.dto.PageOfApplications;
 import org.yanyuan.volunteer.application.service.ApplicationService;
+import org.yanyuan.volunteer.audit.service.AuditService;
 
 @RestController
 public class ApplicationController {
     private static final Logger log = LoggerFactory.getLogger(ApplicationController.class);
     private final ApplicationService applications;
+    private final AuditService audit;
     private final boolean enabled;
 
-    public ApplicationController(ApplicationService applications, @Value("${app.application.enabled}") boolean enabled) {
+    public ApplicationController(ApplicationService applications, AuditService audit,
+                                 @Value("${app.application.enabled}") boolean enabled) {
         this.applications = applications;
+        this.audit = audit;
         this.enabled = enabled;
     }
 
@@ -81,6 +86,28 @@ public class ApplicationController {
                 .body(applications.listMine(token, status, page, size));
     }
 
+    @Operation(operationId = "cancelApplication", summary = "APP-04 取消报名", tags = "匹配与报名")
+    @ApiResponse(responseCode = "200", content = @Content(schema =
+            @Schema(implementation = ApplicationCancelResponse.class)))
+    @PostMapping("/api/v1/applications/{applicationId}/cancel")
+    public ResponseEntity<?> cancelApplication(@CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID applicationId, @RequestHeader("Idempotency-Key") String requestKey) {
+        if (!enabled) return missing();
+        UUID key;
+        try {
+            key = UUID.fromString(requestKey);
+            if (!key.toString().equalsIgnoreCase(requestKey)) return malformed();
+        } catch (IllegalArgumentException ex) {
+            return malformed();
+        }
+        // 每次调用从事务代理进入。仅在暂时性故障已回滚后，使用原键重试一次。
+        try {
+            return response(applications.cancel(token, applicationId, key));
+        } catch (TransientDataAccessException retryable) {
+            return response(applications.cancel(token, applicationId, key));
+        }
+    }
+
     private ResponseEntity<?> missing() {
         return response(error(404, "RESOURCE_NOT_FOUND", "资源不存在"));
     }
@@ -92,7 +119,7 @@ public class ApplicationController {
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<?> invalidParameter(MethodArgumentTypeMismatchException ex) {
-        if ("opportunityId".equals(ex.getName()) && !enabled) return missing();
+        if (("opportunityId".equals(ex.getName()) || "applicationId".equals(ex.getName())) && !enabled) return missing();
         return response(error(400, "INVALID_REQUEST", "请求参数类型错误", ex.getName(), List.of()));
     }
 
@@ -104,6 +131,18 @@ public class ApplicationController {
     @ExceptionHandler(ApplicationService.ForbiddenException.class)
     ResponseEntity<?> forbidden() {
         return response(error(403, "FORBIDDEN", "仅参与者可查看我的报名"));
+    }
+
+    @ExceptionHandler(ApplicationService.CancelDeniedException.class)
+    ResponseEntity<?> cancelDenied(ApplicationService.CancelDeniedException ex) {
+        var result = error(403, "FORBIDDEN", "只能取消本人的报名");
+        var traceId = ((ApplicationResult.ErrorBody) result.body()).traceId();
+        try {
+            audit.recordCancelDenied(ex.actor(), ex.opportunity(), ex.application(), traceId);
+        } catch (RuntimeException failure) {
+            log.error("APP-04 denied audit failed, traceId={}, exception={}", traceId, failure.getClass().getName());
+        }
+        return response(result);
     }
 
     @ExceptionHandler(ApplicationService.InvalidQueryException.class)

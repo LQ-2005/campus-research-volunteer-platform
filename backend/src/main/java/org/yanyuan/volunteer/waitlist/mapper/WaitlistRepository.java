@@ -34,4 +34,14 @@ public class WaitlistRepository {
                 RETURNING participant_id
                 """, UUID.class, id);
     }
+
+    // 只有队列非空时才登记补位事件；同一来源报名最多产生一个事件。
+    public void registerPromotion(UUID opportunityId, UUID applicationId) {
+        jdbc.update("""
+                INSERT INTO promotion_event(id, opportunity_id, application_id)
+                SELECT ?, ?, ?
+                WHERE EXISTS (SELECT 1 FROM waitlist_entry WHERE opportunity_id = ? AND status = 'WAITING')
+                ON CONFLICT (application_id) DO NOTHING
+                """, UUID.randomUUID(), opportunityId, applicationId, opportunityId);
+    }
 }

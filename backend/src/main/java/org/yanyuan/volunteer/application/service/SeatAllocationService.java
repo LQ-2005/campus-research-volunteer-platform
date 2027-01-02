@@ -22,4 +22,11 @@ public class SeatAllocationService {
     public boolean reserve(UUID id, int count) {
         return !waitlist.hasPriority(id) && capacity.occupy(id, count);
     }
+
+    // 旧状态条件更新成功后释放一次，并在仍可补位时登记唯一补位事件。
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void release(UUID id, UUID applicationId, boolean promotable) {
+        if (!capacity.release(id, 1)) throw new IllegalStateException("名额释放失败");
+        if (promotable) waitlist.registerPromotion(id, applicationId);
+    }
 }

@@ -22,4 +22,9 @@ public class WaitlistAccess {
     public Collection<UUID> invalidateForWithdrawal(UUID opportunityId) {
         return records.invalidateForWithdrawal(opportunityId);
     }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registerPromotion(UUID opportunityId, UUID applicationId) {
+        records.registerPromotion(opportunityId, applicationId);
+    }
 }

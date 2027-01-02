@@ -26,6 +26,20 @@ public class AuditRepository {
                 """, UUID.randomUUID(), actor, opportunity, application, status, request);
     }
 
+    public void cancelled(UUID actor, UUID opportunity, UUID application, UUID request) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, application_id, action, result, request_id)
+                VALUES (?, ?, ?, ?, 'APP-04', 'CANCELLED', ?)
+                """, UUID.randomUUID(), actor, opportunity, application, request);
+    }
+
+    public void appendCancelDenied(UUID actor, UUID opportunity, UUID application, UUID trace) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, application_id, action, result, reason, request_id)
+                VALUES (?, ?, ?, ?, 'APP-04', 'DENIED', '仅报名人本人可取消报名', ?)
+                """, UUID.randomUUID(), actor, opportunity, application, trace);
+    }
+
     public void appendWithdrawal(UUID actor, UUID opportunity, UUID traceId, String result, String reason) {
         jdbc.update("""
                 INSERT INTO audit_event(id, actor_id, opportunity_id, action, result, reason, request_id)

@@ -30,6 +30,16 @@ public class AuditService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void cancelled(UUID actor, UUID opportunity, UUID application, UUID request) {
+        events.cancelled(actor, opportunity, application, request);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordCancelDenied(UUID actor, UUID opportunity, UUID application, UUID traceId) {
+        events.appendCancelDenied(actor, opportunity, application, traceId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void recordWithdrawal(UUID actor, UUID opportunity) {
         events.appendWithdrawal(actor, opportunity, UUID.randomUUID(), "SUCCESS", "组织者撤销活动");
     }

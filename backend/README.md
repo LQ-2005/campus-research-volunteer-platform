@@ -377,6 +377,17 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=MyApplicationsEndpointTest" test`，验证权限、本人隔离、状态筛选、时段摘要与分页。
 
+## APP-04 取消报名（v0.2，REQ-08、REQ-09）
+
+与 APP-01 共用开关，需设置 `APPLICATION_SUBMIT_ENABLED=true`。参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值 `X-XSRF-TOKEN` 请求头，在 `Idempotency-Key` 放入本次操作新生成的 UUID，请求 `POST /api/v1/applications/{applicationId}/cancel`，无请求体。
+
+- 仅报名人本人可取消 `PENDING` 或 `CONFIRMED` 报名，且必须在活动首次开始前。成功返回 200 和 `applicationId`、`status=CANCELLED`、释放后的 `remainingSeats`。补位结果异步处理，未确定时省略 `promotedWaitlistEntry`，不返回补位报名。
+- 活动已开始、活动已撤销或报名处于其他状态返回 `409 STATE_CONFLICT`。非本人返回 403 `FORBIDDEN` 并单独写入拒绝审计，报名与占用不变。缺少或非法幂等键返回 400，无会话返回 401，CSRF 校验失败返回 403，报名不存在或功能关闭返回 404，每账号每分钟超过 60 次返回 429。
+- 报名状态条件更新、释放占用、成功审计（`APP-04`）、幂等结果在同一事务提交，仅当旧状态确实改变一行时扣减一次占用。活动仍可招募且候补队列非空时同事务写入唯一 `promotion_event`，供后续补位处理器按序处理；本接口不直接生成补位报名。活动截止后、首次开始前仍允许取消，但不再登记补位事件。
+- 幂等范围为账号、操作 `APP-04`、报名 ID 与请求键。24 小时内同键重试回放首次状态码与响应体（包括首次失败结果），不重复释放；记录过期后同键按新请求执行。取消不删除报名记录、报名快照或披露授权。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=CancelApplicationEndpointTest" test`，验证权限与审计、状态守卫、幂等回放、补位事件登记、并发释放一次及审计失败回滚。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
