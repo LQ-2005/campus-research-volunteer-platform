@@ -8,12 +8,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.AccountAccess;
+import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest.Schedule;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityDetail;
+import org.yanyuan.volunteer.opportunity.dto.OpportunityUpdateRequest;
 import org.yanyuan.volunteer.opportunity.mapper.OpportunityRepository;
 import org.yanyuan.volunteer.opportunity.mapper.ScheduleRepository;
 import org.yanyuan.volunteer.opportunity.mapper.TemplateRepository;
@@ -26,25 +29,83 @@ public class OpportunityService {
     private final OpportunityRepository opportunities;
     private final TemplateRepository templateRepository;
     private final ScheduleRepository schedules;
+    private final AuthService auth;
+    private final OpportunityQueryService queries;
+    private final boolean updateEnabled;
     private final Cache<UUID, AtomicInteger> attempts = Caffeine.newBuilder()
             .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
 
     public OpportunityService(AccountAccess accounts, TemplateService templates, OpportunityRepository opportunities,
-                              TemplateRepository templateRepository, ScheduleRepository schedules) {
+                              TemplateRepository templateRepository, ScheduleRepository schedules, AuthService auth,
+                              OpportunityQueryService queries, @Value("${app.opportunity.update-enabled}") boolean updateEnabled) {
         this.accounts = accounts;
         this.templates = templates;
         this.opportunities = opportunities;
         this.templateRepository = templateRepository;
         this.schedules = schedules;
+        this.auth = auth;
+        this.queries = queries;
+        this.updateEnabled = updateEnabled;
     }
 
     AccountAccess.Publisher requirePublisher(String token) {
         var actor = accounts.lockPublisher(token);
         if (!actor.canPublish()) throw new ForbiddenException(actor.accountId());
-        if (attempts.get(actor.accountId(), key -> new AtomicInteger()).incrementAndGet() > 60) {
+        countAttempt(actor.accountId());
+        return actor;
+    }
+
+    private void countAttempt(UUID account) {
+        if (attempts.get(account, key -> new AtomicInteger()).incrementAndGet() > 60) {
             throw new TooManyAttemptsException();
         }
-        return actor;
+    }
+
+    @Transactional
+    public OpportunityDetail update(String token, UUID id, OpportunityUpdateRequest patch) {
+        if (!updateEnabled) throw new OpportunityQueryService.NotFoundException();
+        auth.current(token);
+        // ADR-003：先锁活动，再锁账号并重新检查组织者资格。
+        var target = opportunities.lockForUpdate(id).orElseThrow(OpportunityQueryService.NotFoundException::new);
+        var actor = accounts.lockPublisher(token);
+        if (!actor.canPublish() || !actor.accountId().equals(target.owner())) {
+            throw new UpdateDeniedException(actor.accountId(), id);
+        }
+        countAttempt(actor.accountId());
+        if (!"RECRUITING".equals(target.status()) || "SURVEY".equals(target.kind())) throw new ConflictException();
+        var old = queries.getDetail(token, id);
+        var now = opportunities.currentTime();
+        if (old.startAt() == null || !old.startAt().isAfter(now)) throw new ConflictException();
+        var data = patch.merge(old);
+        templates.validate(data);
+        var slots = validateSchedules(data.schedules());
+        if (!slots.getFirst().startAt().isAfter(now)) throw new InvalidTimeException("schedules");
+        if ((patch.deadline() != null && !data.deadline().isAfter(now))
+                || data.deadline().isAfter(slots.getFirst().startAt())) throw new InvalidTimeException("deadline");
+        if (data.capacity() < target.occupied()) throw new ConflictException();
+
+        // 扩大披露范围时整个 PATCH 暂不生效，保持原模板和原时段。
+        if (!old.disclosureFields().containsAll(data.disclosureFields())) return old.requiringReview();
+        boolean narrowed = old.disclosureFields().size() > data.disclosureFields().size();
+        opportunities.update(id, data);
+        if (patch.schedules() != null && !slots.equals(old.schedules())) schedules.replace(id, slots);
+        if (narrowed || data.candidatePoolEnabled() != old.candidatePoolEnabled()) {
+            templateRepository.updateRules(id, data.candidatePoolEnabled(), data.disclosureFields(), narrowed);
+        }
+        return queries.getDetail(token, id);
+    }
+
+    public static class ConflictException extends RuntimeException {}
+
+    public static class UpdateDeniedException extends RuntimeException {
+        private final UUID actor;
+        private final UUID opportunity;
+        UpdateDeniedException(UUID actor, UUID opportunity) {
+            this.actor = actor;
+            this.opportunity = opportunity;
+        }
+        public UUID actor() { return actor; }
+        public UUID opportunity() { return opportunity; }
     }
 
     @Transactional

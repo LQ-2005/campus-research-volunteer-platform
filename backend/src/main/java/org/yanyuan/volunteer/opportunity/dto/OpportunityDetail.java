@@ -16,6 +16,13 @@ public record OpportunityDetail(
         String itemRequirements, List<String> disclosureFields, String consentNotice, String dataUsage,
         String confidentiality, boolean surveyEntry, int templateVersion, boolean viewerCanApply,
         boolean reviewRequired, String rejectionReason) {
+    public OpportunityDetail requiringReview() {
+        return new OpportunityDetail(opportunityId, title, type, status, startAt, endAt, location, capacity,
+                remainingSeats, applicationMode, candidatePoolEnabled, deadline, description, schedules,
+                eligibilityRequirements, itemRequirements, disclosureFields, consentNotice, dataUsage,
+                confidentiality, surveyEntry, templateVersion, viewerCanApply, true, rejectionReason);
+    }
+
     public static OpportunityDetail withdrawn(UUID id, Instant deadline, int version) {
         return new OpportunityDetail(id, null, null, "WITHDRAWN", null, null, null,
                 null, null, null, false, deadline, null, List.of(), null, null,

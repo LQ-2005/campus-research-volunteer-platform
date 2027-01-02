@@ -105,6 +105,22 @@ public class OpportunityRepository {
                 rs.getString("eligibility"), rs.getString("materials")), id).stream().findFirst();
     }
 
+    public record UpdateTarget(UUID owner, String status, String kind, int occupied) {}
+
+    public Optional<UpdateTarget> lockForUpdate(UUID id) {
+        return jdbc.query("SELECT owner_id, status, kind, occupied FROM opportunity WHERE id = ? FOR UPDATE",
+                (rs, row) -> new UpdateTarget(rs.getObject("owner_id", UUID.class), rs.getString("status"),
+                        rs.getString("kind"), rs.getInt("occupied")), id).stream().findFirst();
+    }
+
+    public void update(UUID id, OpportunityCreateRequest data) {
+        jdbc.update("""
+                UPDATE opportunity SET title = ?, description = ?, deadline_at = ?, capacity = ?,
+                    eligibility = ?, materials = ?, application_mode = ? WHERE id = ?
+                """, data.title().strip(), data.description().strip(), Timestamp.from(data.deadline()), data.capacity(),
+                data.eligibilityRequirements(), data.itemRequirements(), data.applicationMode(), id);
+    }
+
     public Instant currentTime() {
         return jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant();
     }

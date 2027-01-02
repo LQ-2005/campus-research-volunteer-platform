@@ -309,6 +309,26 @@ V9 按 C09 创建 `survey_entry`。详情只返回布尔值 `surveyEntry`，不�
 - ID 无效、非问卷活动、非公开活动或入口不存在返回 `404 RESOURCE_NOT_FOUND`。
 - 已截止、结束或撤销返回 `409 STATE_CONFLICT`。链接格式无效或协议不是 HTTP(S) 返回 `422 LINK_PROTOCOL_INVALID`。
 
+## OPP-04 修改活动（v0.2，UC-19）
+
+默认关闭。设置 `OPPORTUNITY_UPDATE_ENABLED=true` 并重启后，组织者可通过 `PATCH /api/v1/opportunities/{opportunityId}` 修改本人发布、仍处于招募状态且尚未开始的调研或志愿活动。使用与发布相同的会话和 CSRF 令牌，可先向目标路径发送 OPTIONS 获取令牌。
+
+请求可只提交变更字段，例如
+
+```json
+{
+  "capacity": 20,
+  "deadline": "2030-06-01T12:00:00+08:00",
+  "schedules": [
+    {"startAt": "2030-06-02T09:00:00+08:00", "endAt": "2030-06-02T11:00:00+08:00", "location": "图书馆"}
+  ]
+}
+```
+
+也支持 `title`、`description`、`eligibilityRequirements`、`itemRequirements`、`applicationMode`、`candidatePoolEnabled` 和 `disclosureFields`。省略字段保留原值，提交时段时整体替换。成功返回 200 和更新后的详情。截止时间不得晚于合并后的最早开始时间，新截止时间必须晚于当前时间。非法时间范围返回 422，已开始或缩容低于占用数返回 409。无会话返回 401，越权返回 403 并记录审计。
+
+缩小披露范围时递增模板版本。新增披露字段时整次请求暂不生效，返回 202、原详情和 `reviewRequired=true`。当前缺少待审变更存储，尚未保存草案或接入 v0.3 审批。报名和候补模块接入时还须补上改期冲突复核、收紧补位审核期限和扩容补位。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。

@@ -42,6 +42,20 @@ public class TemplateRepository {
         saveFields(id, template, request.disclosureFields());
     }
 
+    public void updateRules(UUID id, boolean pool, List<String> retained, boolean narrowed) {
+        jdbc.update("""
+                INSERT INTO template(opportunity_id, candidate_pool) VALUES (?, ?)
+                ON CONFLICT (opportunity_id) DO UPDATE SET candidate_pool = excluded.candidate_pool,
+                    version = template.version + ?
+                """, id, pool, narrowed ? 1 : 0);
+        if (narrowed) {
+            jdbc.update("""
+                    DELETE FROM template_field WHERE opportunity_id = ? AND purpose = 'DISCLOSE'
+                      AND NOT (field_code = ANY (?))
+                    """, id, retained.toArray(String[]::new));
+        }
+    }
+
     public void saveSurvey(UUID id, Template template) {
         jdbc.update("INSERT INTO template(opportunity_id) VALUES (?)", id);
         saveFields(id, template, List.of());

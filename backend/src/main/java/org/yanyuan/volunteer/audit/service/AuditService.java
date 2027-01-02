@@ -15,6 +15,11 @@ public class AuditService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordUpdateDenied(UUID actor, UUID opportunity, UUID traceId) {
+        events.appendUpdateDenied(actor, opportunity, traceId);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordRedirectDenied(UUID actor, UUID opportunity, UUID traceId) {
         events.appendRedirectDenied(actor, opportunity, traceId);
     }

@@ -28,6 +28,11 @@ public class ScheduleRepository {
         }, id);
     }
 
+    public void replace(UUID id, List<Schedule> schedules) {
+        jdbc.update("DELETE FROM schedule WHERE opportunity_id = ?", id);
+        saveAll(id, schedules);
+    }
+
     public void saveAll(UUID id, List<Schedule> schedules) {
         jdbc.batchUpdate("""
                 INSERT INTO schedule(id, opportunity_id, starts_at, ends_at, location) VALUES (?, ?, ?, ?, ?)

@@ -29,7 +29,7 @@ import org.yanyuan.volunteer.account.service.SessionStore;
 import org.yanyuan.volunteer.opportunity.mapper.ScheduleRepository;
 import org.yanyuan.volunteer.opportunity.mapper.SurveyEntryRepository;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.opportunity.update-enabled=true")
 @AutoConfigureMockMvc
 class OpportunityPublishEndpointTest {
     private static final String PATH = "/api/v1/opportunities";
@@ -178,6 +178,106 @@ class OpportunityPublishEndpointTest {
     private MockHttpServletRequestBuilder publish() {
         return post(PATH).contentType("application/json").content(body.toString())
                 .cookie(csrf).header("X-XSRF-TOKEN", csrf.getValue());
+    }
+
+    private UUID publishForUpdate() throws Exception {
+        body.putArray("disclosureFields").add("grade").add("name");
+        var response = mvc.perform(publish().cookie(session)).andExpect(status().isCreated()).andReturn().getResponse();
+        return UUID.fromString(json.readTree(response.getContentAsByteArray()).get("opportunityId").asText());
+    }
+
+    private MockHttpServletRequestBuilder update(UUID id, String changes) {
+        return patch(PATH + "/" + id).contentType("application/json").content(changes)
+                .cookie(csrf).header("X-XSRF-TOKEN", csrf.getValue());
+    }
+
+    @Test
+    void patchPreservesOmittedFieldsAndValidatesMergedSchedule() throws Exception {
+        UUID id = publishForUpdate();
+        var deadline = start.minusSeconds(7200);
+        mvc.perform(update(id, json.createObjectNode().put("deadline", deadline.toString()).toString()).cookie(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deadline").value(deadline.toString()))
+                .andExpect(jsonPath("$.capacity").value(8)).andExpect(jsonPath("$.title").value("校园服务"))
+                .andExpect(jsonPath("$.schedules[0].location").value("图书馆"));
+        var changes = json.createObjectNode().put("description", "调整时间");
+        var slot = changes.putArray("schedules").addObject().put("startAt", deadline.minusSeconds(1).toString())
+                .put("endAt", start.toString());
+        mvc.perform(update(id, changes.toString()).cookie(session)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("TIME_RANGE_INVALID"));
+        slot.put("startAt", deadline.toString());
+        mvc.perform(update(id, changes.toString()).cookie(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.startAt").value(deadline.toString()))
+                .andExpect(jsonPath("$.schedules[0].durationMinutes").value(120));
+        mvc.perform(update(id, "{\"deadline\":\"2020-01-01T00:00:00Z\"}").cookie(session))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("TIME_RANGE_INVALID"));
+    }
+
+    @Test
+    void updateProtectsOccupiedSeatsAndStartedActivities() throws Exception {
+        UUID id = publishForUpdate();
+        jdbc.update("UPDATE opportunity SET occupied = 3 WHERE id = ?", id);
+        mvc.perform(update(id, "{\"capacity\":2}").cookie(session)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STATE_CONFLICT"));
+        mvc.perform(update(id, "{\"capacity\":3}").cookie(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.remainingSeats").value(0));
+        jdbc.update("UPDATE schedule SET starts_at = now() WHERE opportunity_id = ?", id);
+        mvc.perform(update(id, "{\"capacity\":4}").cookie(session)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void disclosureExpansionDefersEntirePatchAndNarrowingIncrementsVersion() throws Exception {
+        UUID id = publishForUpdate();
+        mvc.perform(update(id, """
+                {"title":"不能提前生效","disclosureFields":["phone"]}
+                """).cookie(session)).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.reviewRequired").value(true)).andExpect(jsonPath("$.templateVersion").value(1));
+        mvc.perform(update(id, """
+                {"disclosureFields":["grade"],"candidatePoolEnabled":true,"applicationMode":"REVIEW"}
+                """).cookie(session)).andExpect(status().isOk()).andExpect(jsonPath("$.templateVersion").value(2))
+                .andExpect(jsonPath("$.title").value("校园服务")).andExpect(jsonPath("$.applicationMode").value("REVIEW"))
+                .andExpect(jsonPath("$.candidatePoolEnabled").value(true))
+                .andExpect(jsonPath("$.disclosureFields.length()").value(1));
+        mvc.perform(update(id, "{\"disclosureFields\":[]}").cookie(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.templateVersion").value(3)).andExpect(jsonPath("$.disclosureFields").isEmpty());
+    }
+
+    @Test
+    void updateRequiresCsrfSessionAndOwnership() throws Exception {
+        UUID id = publishForUpdate();
+        String changes = "{\"capacity\":7}";
+        mvc.perform(patch(PATH + "/" + id).cookie(session).contentType("application/json").content(changes))
+                .andExpect(status().isForbidden());
+        mvc.perform(update(id, changes)).andExpect(status().isUnauthorized());
+        UUID other = UUID.randomUUID();
+        jdbc.update("INSERT INTO account(id) VALUES (?)", other);
+        jdbc.update("INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ORGANIZER', now())", other);
+        Cookie otherSession = new Cookie("YY_SESSION", sessions.issue(other, List.of("ORGANIZER"), "ACTIVE").token());
+        try {
+            mvc.perform(update(id, changes).cookie(otherSession)).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM audit_event WHERE action = 'OPP-04' AND actor_id = ? AND opportunity_id = ?
+                    """, Integer.class, other, id));
+        } finally {
+            sessions.revoke(otherSession.getValue());
+            jdbc.update("DELETE FROM audit_event WHERE actor_id = ?", other);
+            jdbc.update("DELETE FROM role_assignment WHERE account_id = ?", other);
+            jdbc.update("DELETE FROM account WHERE id = ?", other);
+        }
+        jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ? AND role = 'ORGANIZER'", owner);
+        mvc.perform(update(id, changes).cookie(session)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void updateRollsBackOnScheduleFailure() throws Exception {
+        UUID id = publishForUpdate();
+        doThrow(new IllegalStateException("test")).when(schedules).saveAll(any(), anyList());
+        var changes = json.createObjectNode().put("capacity", 2);
+        changes.putArray("schedules").addObject().put("startAt", start.toString())
+                .put("endAt", start.plusSeconds(7200).toString());
+        mvc.perform(update(id, changes.toString()).cookie(session)).andExpect(status().isInternalServerError());
+        mvc.perform(get(PATH + "/" + id).cookie(session)).andExpect(jsonPath("$.capacity").value(8))
+                .andExpect(jsonPath("$.schedules[0].durationMinutes").value(60));
     }
 
     private void noActivity() {

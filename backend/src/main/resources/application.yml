@@ -21,6 +21,8 @@ springdoc:
       enabled: true
 
 app:
+  opportunity:
+    update-enabled: ${OPPORTUNITY_UPDATE_ENABLED:false}
   profile:
     phone-key: ${PROFILE_PHONE_KEY:}
   oauth:

@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,6 +22,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.yanyuan.volunteer.audit.service.AuditService;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityDetail;
+import org.yanyuan.volunteer.opportunity.dto.OpportunityUpdateRequest;
 import org.yanyuan.volunteer.opportunity.dto.PageOfOpportunitySummaries;
 import org.yanyuan.volunteer.opportunity.dto.Template.OpportunityType;
 import org.yanyuan.volunteer.opportunity.service.OpportunityQueryService;
@@ -89,6 +91,34 @@ public class OpportunityController extends PublicationErrors {
             @CookieValue(name = "YY_SESSION", required = false) String token,
             @RequestBody OpportunityCreateRequest request) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(opportunities.publish(token, request));
+    }
+
+    @Operation(operationId = "updateOpportunity", summary = "OPP-04 修改活动", tags = "机会与模板")
+    @ApiResponse(responseCode = "200", description = "变更已生效", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "202", description = "扩大披露范围需审核，暂不生效", useReturnTypeSchema = true)
+    @PatchMapping("/api/v1/opportunities/{opportunityId}")
+    public ResponseEntity<OpportunityDetail> updateOpportunity(
+            @CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID opportunityId, @RequestBody OpportunityUpdateRequest request) {
+        var detail = opportunities.update(token, opportunityId, request);
+        return ResponseEntity.status(detail.reviewRequired() ? 202 : 200).cacheControl(CacheControl.noStore()).body(detail);
+    }
+
+    @ExceptionHandler(OpportunityService.ConflictException.class)
+    ResponseEntity<OpportunityError> conflict() {
+        return error(409, "STATE_CONFLICT", "当前活动不可修改或名额低于已占用数", null);
+    }
+
+    @ExceptionHandler(OpportunityService.UpdateDeniedException.class)
+    ResponseEntity<OpportunityError> updateDenied(OpportunityService.UpdateDeniedException ex) {
+        var response = error(403, "FORBIDDEN", "仅组织者可修改本人发布的活动", null);
+        var trace = response.getBody().traceId();
+        try {
+            audit.recordUpdateDenied(ex.actor(), ex.opportunity(), trace);
+        } catch (RuntimeException failure) {
+            log.error("OPP-04 denied audit failed, traceId={}, exception={}", trace, failure.getClass().getName());
+        }
+        return response;
     }
 
     @ExceptionHandler(OpportunityService.ForbiddenException.class)
