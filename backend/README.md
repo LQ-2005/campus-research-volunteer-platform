@@ -270,6 +270,28 @@ V9 按 C09 创建 `survey_entry`。详情只返回布尔值 `surveyEntry`，不�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunityDetailEndpointTest,OpportunityMigrationTest,HealthEndpointTest" test`，覆盖跨账号发布、检索与详情读取、字段披露、历史链接、问卷可见性、V8 升级和 V9 就绪检查。
 
+## SURVEY-01 发布线上问卷入口（REQ-01、REQ-02、REQ-15、REQ-18、UC-18）
+
+组织者通过 `POST /api/v1/opportunities/surveys` 发布问卷。携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头。可先向同一路径发 OPTIONS 获取令牌。请求示例如下。
+
+```json
+{
+  "title": "校园学习习惯调查",
+  "description": "预计用时三分钟",
+  "deadline": "2030-12-01T12:00:00+08:00",
+  "surveyUrl": "https://example.org/forms/study",
+  "audience": { "grades": ["2026"], "majors": ["数学"] }
+}
+```
+
+标题必填，最多 120 个字符。说明可省略。截止时间须晚于数据库当前时间。链接最长 2048 个字符，须为带主机名的 HTTP(S) 地址。v0.1 仅校验格式，发布时不会访问外部链接。
+
+`audience` 必填。年级和专业均为非空字符串数组，同一维度内任一值匹配即可，不同维度同时生效。省略某个维度或传空数组表示该维度不限。面向全体时传 `"audience": {}` 并在请求顶层传 `"confirmAllAudience": true`。
+
+成功返回 `201 OpportunityDetail`，类型为 `SURVEY`，状态为 `RECRUITING`。活动、模板快照与 V9 的 `survey_entry` 在同一事务中写入。问卷没有时段、名额和报名模式。响应中的 `surveyEntry` 按当前用户的可见范围计算，不返回链接和目标人群。平台不保存题目和答卷。
+
+无有效会话返回 401，越权发布返回 403 并记录审计。无效链接返回 `422 LINK_PROTOCOL_INVALID`，缺少必填字段、截止时间已过或全体范围未确认返回 `422 FIELD_INVALID`。与普通活动发布共用账号限流，超过每分钟 60 次返回 429。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。

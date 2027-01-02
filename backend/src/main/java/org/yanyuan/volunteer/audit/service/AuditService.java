@@ -14,6 +14,11 @@ public class AuditService {
         this.events = events;
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordSurveyDenied(UUID actor, UUID traceId) {
+        events.appendSurveyDenied(actor, traceId);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(UUID actor, UUID decision, String result, String reason) {
         events.append(actor, decision, result, reason, UUID.randomUUID());

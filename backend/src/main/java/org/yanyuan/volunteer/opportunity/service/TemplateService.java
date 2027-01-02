@@ -75,7 +75,7 @@ public class TemplateService {
         return template;
     }
 
-    private static void checkText(String text, String field, boolean required, int maxLength) {
+    static void checkText(String text, String field, boolean required, int maxLength) {
         if (required && (text == null || text.isBlank())) throw new InvalidFieldException(field);
         if (text != null && (text.indexOf(0) >= 0 || text.codePointCount(0, text.length()) > maxLength)) {
             throw new InvalidFieldException(field);

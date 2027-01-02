@@ -38,13 +38,18 @@ public class OpportunityService {
         this.schedules = schedules;
     }
 
-    @Transactional
-    public OpportunityDetail publish(String token, OpportunityCreateRequest request) {
+    AccountAccess.Publisher requirePublisher(String token) {
         var actor = accounts.lockPublisher(token);
         if (!actor.canPublish()) throw new ForbiddenException(actor.accountId());
         if (attempts.get(actor.accountId(), key -> new AtomicInteger()).incrementAndGet() > 60) {
             throw new TooManyAttemptsException();
         }
+        return actor;
+    }
+
+    @Transactional
+    public OpportunityDetail publish(String token, OpportunityCreateRequest request) {
+        var actor = requirePublisher(token);
         var template = templates.validate(request);
         var slots = validateSchedules(request.schedules());
         var first = slots.getFirst();

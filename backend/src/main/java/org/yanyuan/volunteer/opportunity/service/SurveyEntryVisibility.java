@@ -34,22 +34,37 @@ public class SurveyEntryVisibility {
         List<String> grades;
         List<String> majors;
         try {
-            var uri = URI.create(entry.get().url());
-            if (uri.getHost() == null || !("https".equalsIgnoreCase(uri.getScheme())
-                    || "http".equalsIgnoreCase(uri.getScheme()))) return false;
+            if (!validUrl(entry.get().url())) return false;
             JsonNode audience = audienceReader.readTree(entry.get().audience());
-            if (audience == null || !audience.isObject()) return false;
-            var keys = audience.fieldNames();
-            while (keys.hasNext()) {
-                if (!DIMENSIONS.contains(keys.next())) return false;
-            }
-            grades = values(audience.path("grades"));
-            majors = values(audience.path("majors"));
+            var target = parseAudience(audience);
+            grades = target.grades();
+            majors = target.majors();
         } catch (JsonProcessingException | IllegalArgumentException ex) {
             // 配置损坏时不扩大可见范围，也不记录可能包含外部地址的异常消息。
             return false;
         }
         return accounts.matchesAudience(viewerId, grades, majors);
+    }
+
+    static boolean validUrl(String url) {
+        try {
+            var uri = URI.create(url);
+            return uri.getHost() != null && uri.getPort() <= 65535
+                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    record Audience(List<String> grades, List<String> majors) {}
+
+    static Audience parseAudience(JsonNode audience) {
+        if (audience == null || !audience.isObject()) throw new IllegalArgumentException();
+        var keys = audience.fieldNames();
+        while (keys.hasNext()) {
+            if (!DIMENSIONS.contains(keys.next())) throw new IllegalArgumentException();
+        }
+        return new Audience(values(audience.path("grades")), values(audience.path("majors")));
     }
 
     private static List<String> values(JsonNode node) {

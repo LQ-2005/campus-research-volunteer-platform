@@ -39,12 +39,21 @@ public class TemplateRepository {
                 VALUES (?, ?, ?, ?, ?)
                 """, id, request.candidatePoolEnabled(), request.consentNotice(),
                 request.dataUsage(), request.confidentiality());
+        saveFields(id, template, request.disclosureFields());
+    }
+
+    public void saveSurvey(UUID id, Template template) {
+        jdbc.update("INSERT INTO template(opportunity_id) VALUES (?)", id);
+        saveFields(id, template, List.of());
+    }
+
+    private void saveFields(UUID id, Template template, List<String> disclosureFields) {
         var fields = new ArrayList<Object[]>();
         for (var field : template.fields()) {
             fields.add(new Object[]{id, "PUBLISH", field.key(), field.required(), field.label(), field.dataType().name()});
         }
         // 声明披露范围不等于要求报名人必填，提交协议只提供字段代码。
-        for (String code : request.disclosureFields()) {
+        for (String code : disclosureFields) {
             fields.add(new Object[]{id, "DISCLOSE", code, false, code, "STRING"});
         }
         jdbc.batchUpdate("""

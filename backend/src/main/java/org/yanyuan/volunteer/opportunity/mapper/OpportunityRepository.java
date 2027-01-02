@@ -109,6 +109,13 @@ public class OpportunityRepository {
         return jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant();
     }
 
+    public void saveSurvey(UUID id, UUID owner, String title, String description, Instant deadline) {
+        jdbc.update("""
+                INSERT INTO opportunity(id, owner_id, kind, title, description, status, deadline_at)
+                VALUES (?, ?, 'SURVEY', ?, ?, 'RECRUITING', ?)
+                """, id, owner, title, description, Timestamp.from(deadline));
+    }
+
     public void save(UUID id, UUID owner, OpportunityCreateRequest request) {
         jdbc.update("""
                 INSERT INTO opportunity(id, owner_id, kind, title, description, status, deadline_at,

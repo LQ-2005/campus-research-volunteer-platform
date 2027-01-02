@@ -19,6 +19,13 @@ public class AuditRepository {
                 """, UUID.randomUUID(), actor, traceId);
     }
 
+    public void appendSurveyDenied(UUID actor, UUID traceId) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, action, result, reason, request_id)
+                VALUES (?, ?, 'SURVEY-01', 'DENIED', '无有效组织者发布权限', ?)
+                """, UUID.randomUUID(), actor, traceId);
+    }
+
     public void append(UUID actor, UUID decision, String result, String reason, UUID traceId) {
         jdbc.update("""
                 INSERT INTO audit_event(id, actor_id, decision_id, action, result, reason, request_id)
