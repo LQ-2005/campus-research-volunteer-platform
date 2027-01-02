@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,6 +21,7 @@ import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.application.dto.ApplicationCreateRequest;
 import org.yanyuan.volunteer.application.dto.ApplicationResult;
 import org.yanyuan.volunteer.application.dto.ApplicationResult.ApplicationCreateResponse;
+import org.yanyuan.volunteer.application.dto.PageOfApplications;
 import org.yanyuan.volunteer.application.mapper.ApplicationRepository;
 import org.yanyuan.volunteer.application.mapper.IdempotencyRepository;
 import org.yanyuan.volunteer.audit.service.AuditService;
@@ -32,6 +34,8 @@ import org.yanyuan.volunteer.waitlist.service.WaitlistAccess;
 
 @Service
 public class ApplicationService {
+    private static final Set<String> APPLICATION_STATUSES = Set.of(
+            "PENDING", "CONFIRMED", "CANCELLED", "REJECTED", "EXPIRED", "COMPLETED", "ABSENT", "INVALIDATED");
     private final AuthService auth;
     private final AccountAccess accounts;
     private final OpportunityAccess activities;
@@ -66,6 +70,22 @@ public class ApplicationService {
 
     private static boolean participant(AuthService.CurrentUser user) {
         return user.roles().contains("PARTICIPANT") && !user.roles().contains("ADMIN");
+    }
+
+    // 计数与分页共享只读快照，避免并发状态变更时总数和当前页不一致。
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageOfApplications listMine(String token, String status, int page, int size) {
+        var user = auth.current(token);
+        if (!participant(user)) throw new ForbiddenException();
+        if (page < 1) throw new InvalidQueryException("page");
+        if (size < 1 || size > 20) throw new InvalidQueryException("size");
+        if (status != null && !APPLICATION_STATUSES.contains(status)) throw new InvalidQueryException("status");
+        UUID actor = user.accountId();
+        long total = applications.countMine(actor, status);
+        long pages = Math.ceilDiv(total, size);
+        long offset = (page - 1L) * size;
+        if (offset >= total) return new PageOfApplications(List.of(), page, size, total, pages);
+        return new PageOfApplications(applications.findMine(actor, status, size, offset), page, size, total, pages);
     }
 
     // 仅用于详情页入口提示，实际提交时必须在锁内重新判断。
@@ -140,5 +160,19 @@ public class ApplicationService {
         audit.submitted(actor, id, application, key, status);
         if (direct) notifications.confirmed(actor, application, user.emailVerified() && user.mailNotificationEnabled());
         return new ApplicationResult(201, new ApplicationCreateResponse(application, status, activity.remaining() - 1, false));
+    }
+
+    public static class ForbiddenException extends RuntimeException {}
+
+    public static class InvalidQueryException extends RuntimeException {
+        private final String field;
+
+        InvalidQueryException(String field) {
+            this.field = field;
+        }
+
+        public String field() {
+            return field;
+        }
     }
 }

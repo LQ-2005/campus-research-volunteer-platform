@@ -2,10 +2,12 @@ package org.yanyuan.volunteer.application.mapper;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.yanyuan.volunteer.application.dto.ApplicationSummary;
 
 @Repository
 public class ApplicationRepository {
@@ -44,5 +46,44 @@ public class ApplicationRepository {
                 INSERT INTO application(id, opportunity_id, participant_id, status, template_version, submitted_at, deadline)
                 VALUES (?, ?, ?, ?, ?, clock_timestamp(), ?)
                 """, application, id, actor, status, version, deadline == null ? null : Timestamp.from(deadline));
+    }
+
+    public long countMine(UUID participant, String status) {
+        if (status == null) {
+            return jdbc.queryForObject("SELECT count(*) FROM application WHERE participant_id = ?",
+                    Long.class, participant);
+        }
+        return jdbc.queryForObject("SELECT count(*) FROM application WHERE participant_id = ? AND status = ?",
+                Long.class, participant, status);
+    }
+
+    public List<ApplicationSummary> findMine(UUID participant, String status, int size, long offset) {
+        var args = new ArrayList<Object>();
+        args.add(participant);
+        var where = new StringBuilder(" WHERE a.participant_id = ?");
+        if (status != null) {
+            where.append(" AND a.status = ?");
+            args.add(status);
+        }
+        where.append('\n');
+        args.add(size);
+        args.add(offset);
+        // 摘要使用全部时段的最早开始与最晚结束；时间相同按报名 ID 倒序保证分页稳定。
+        return jdbc.query("""
+                SELECT a.id, a.opportunity_id, o.title, a.status, a.submitted_at,
+                       (SELECT min(s.starts_at) FROM schedule s WHERE s.opportunity_id = a.opportunity_id) AS start_at,
+                       (SELECT max(s.ends_at) FROM schedule s WHERE s.opportunity_id = a.opportunity_id) AS end_at
+                FROM application a
+                JOIN opportunity o ON o.id = a.opportunity_id
+                """ + where + """
+                ORDER BY a.submitted_at DESC, a.id DESC
+                LIMIT ? OFFSET ?
+                """, (rs, row) -> {
+            var start = rs.getTimestamp("start_at");
+            var end = rs.getTimestamp("end_at");
+            return new ApplicationSummary(rs.getObject("id", UUID.class), rs.getObject("opportunity_id", UUID.class),
+                    rs.getString("title"), rs.getString("status"), rs.getTimestamp("submitted_at").toInstant(),
+                    start == null ? null : start.toInstant(), end == null ? null : end.toInstant());
+        }, args.toArray());
     }
 }

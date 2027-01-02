@@ -3,9 +3,11 @@ package org.yanyuan.volunteer.application.controller;
 import static org.yanyuan.volunteer.application.dto.ApplicationResult.error;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.media.Content;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,15 +20,18 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.application.dto.ApplicationCreateRequest;
 import org.yanyuan.volunteer.application.dto.ApplicationResult;
+import org.yanyuan.volunteer.application.dto.PageOfApplications;
 import org.yanyuan.volunteer.application.service.ApplicationService;
 
 @RestController
@@ -63,14 +68,32 @@ public class ApplicationController {
         }
     }
 
+    @Operation(operationId = "listMyApplications", summary = "APP-02 查看我的报名", tags = "匹配与报名")
+    @GetMapping("/api/v1/me/applications")
+    public ResponseEntity<PageOfApplications> listMyApplications(
+            @CookieValue(name = "YY_SESSION", required = false) String token,
+            @Parameter(schema = @Schema(allowableValues = {"PENDING", "CONFIRMED", "CANCELLED", "REJECTED",
+                    "EXPIRED", "COMPLETED", "ABSENT", "INVALIDATED"}))
+            @RequestParam(required = false) String status,
+            @Parameter(schema = @Schema(minimum = "1")) @RequestParam(defaultValue = "1") int page,
+            @Parameter(schema = @Schema(minimum = "1", maximum = "20")) @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(applications.listMine(token, status, page, size));
+    }
+
     private ResponseEntity<?> missing() {
         return response(error(404, "RESOURCE_NOT_FOUND", "资源不存在"));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MissingRequestHeaderException.class,
-            MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({HttpMessageNotReadableException.class, MissingRequestHeaderException.class})
     ResponseEntity<?> malformed() {
         return enabled ? response(error(400, "INVALID_REQUEST", "请求格式或幂等键无效")) : missing();
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<?> invalidParameter(MethodArgumentTypeMismatchException ex) {
+        if ("opportunityId".equals(ex.getName()) && !enabled) return missing();
+        return response(error(400, "INVALID_REQUEST", "请求参数类型错误", ex.getName(), List.of()));
     }
 
     @ExceptionHandler(AuthService.UnauthenticatedException.class)
@@ -78,10 +101,20 @@ public class ApplicationController {
         return response(error(401, "UNAUTHENTICATED", "请重新登录"));
     }
 
+    @ExceptionHandler(ApplicationService.ForbiddenException.class)
+    ResponseEntity<?> forbidden() {
+        return response(error(403, "FORBIDDEN", "仅参与者可查看我的报名"));
+    }
+
+    @ExceptionHandler(ApplicationService.InvalidQueryException.class)
+    ResponseEntity<?> invalidQuery(ApplicationService.InvalidQueryException ex) {
+        return response(error(422, "FIELD_INVALID", "查询参数无效", ex.field(), List.of()));
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<?> failed(Exception ex) {
-        var result = error(500, "INTERNAL_ERROR", "报名失败，请使用原请求键重试");
-        log.error("APP-01 failed, traceId={}, exception={}",
+        var result = error(500, "INTERNAL_ERROR", "报名处理失败，请稍后重试");
+        log.error("Application request failed, traceId={}, exception={}",
                 ((ApplicationResult.ErrorBody) result.body()).traceId(), ex.getClass().getName());
         return response(result);
     }

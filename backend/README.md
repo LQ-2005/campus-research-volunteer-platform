@@ -361,6 +361,22 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 - 缺少或非法幂等键返回 400。无会话返回 401，非参与者或 CSRF 校验失败返回 403。功能关闭或活动不存在返回 404。超过每账号每分钟 60 次返回 429。
 - 满额或已有优先补位返回 `409 SEAT_FULL`，`details[0].waitlistAvailable=true`。时段冲突返回 `409 SCHEDULE_CONFLICT` 和冲突活动、时段。重复报名返回 `409 DUPLICATE_APPLICATION`。活动不可报名或模板版本过期返回 `409 STATE_CONFLICT`。档案不全、资格不符、未明确授权或模板字段无效返回 422。
 
+## APP-02 查看我的报名（v0.2，REQ-08、UC-13）
+
+参与者携带 `YY_SESSION` 调用 `GET /api/v1/me/applications`，无需 CSRF 请求头。组织者保留参与者能力，同样可以查询本人报名；仅具运营角色或封禁账号不能访问。
+
+| 参数 | 规则 |
+| --- | --- |
+| `status` | 可选，取值为 `PENDING`、`CONFIRMED`、`CANCELLED`、`REJECTED`、`EXPIRED`、`COMPLETED`、`ABSENT`、`INVALIDATED`，省略时返回全部状态。 |
+| `page` | 从 1 开始，默认 1。 |
+| `size` | 每页 1～20 条，默认 20。 |
+
+成功返回 `200` 和 `Cache-Control: no-store`，响应包含 `items`、`page`、`size`、`total`、`totalPages`。只返回会话本人的报名，按提交时间倒序，同一提交时间按报名 ID 倒序。每项包含 `applicationId`、`opportunityId`、`opportunityTitle`、`status`、`submittedAt`，以及活动全部时段的最早 `startAt` 和最晚 `endAt`（无时段时为 `null`）。无报名或页码超出末页时返回空数组，并保留筛选后的总数。接口只读，不改变名额、报名状态或披露授权；联系方式与冲突信息由 APP-03 报名详情提供。
+
+无有效会话返回 `401 UNAUTHENTICATED`，角色不符返回 `403 FORBIDDEN`，状态或分页越界返回 `422 FIELD_INVALID`，分页参数类型错误返回 `400 INVALID_REQUEST`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=MyApplicationsEndpointTest" test`，验证权限、本人隔离、状态筛选、时段摘要与分页。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
