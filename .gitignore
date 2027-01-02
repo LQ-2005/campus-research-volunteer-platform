@@ -9,3 +9,9 @@ backend/target/
 
 # Local generated documents
 /output/
+
+# local workspace records and scratch files
+.workbuddy/
+/tmp/
+/scripts/
+backend/AGENTS.md
