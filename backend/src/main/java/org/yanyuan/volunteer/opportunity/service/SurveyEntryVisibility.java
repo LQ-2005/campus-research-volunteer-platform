@@ -28,22 +28,25 @@ public class SurveyEntryVisibility {
                 .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     }
 
+    static boolean eligibleRole(List<String> roles) {
+        return !roles.contains("ADMIN") && (roles.contains("PARTICIPANT") || roles.contains("ORGANIZER"));
+    }
+
     public boolean visible(UUID opportunityId, UUID viewerId) {
-        var entry = entries.findByOpportunity(opportunityId);
-        if (entry.isEmpty()) return false;
-        List<String> grades;
-        List<String> majors;
+        return entries.findByOpportunity(opportunityId)
+                .filter(entry -> validUrl(entry.url()) && matchesAudience(viewerId, entry.audience()))
+                .isPresent();
+    }
+
+    boolean matchesAudience(UUID viewerId, String audience) {
+        Audience target;
         try {
-            if (!validUrl(entry.get().url())) return false;
-            JsonNode audience = audienceReader.readTree(entry.get().audience());
-            var target = parseAudience(audience);
-            grades = target.grades();
-            majors = target.majors();
+            target = parseAudience(audienceReader.readTree(audience));
         } catch (JsonProcessingException | IllegalArgumentException ex) {
             // 配置损坏时不扩大可见范围，也不记录可能包含外部地址的异常消息。
             return false;
         }
-        return accounts.matchesAudience(viewerId, grades, majors);
+        return accounts.matchesAudience(viewerId, target.grades(), target.majors());
     }
 
     static boolean validUrl(String url) {

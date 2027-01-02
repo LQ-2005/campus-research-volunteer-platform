@@ -292,6 +292,23 @@ V9 按 C09 创建 `survey_entry`。详情只返回布尔值 `surveyEntry`，不�
 
 无有效会话返回 401，越权发布返回 403 并记录审计。无效链接返回 `422 LINK_PROTOCOL_INVALID`，缺少必填字段、截止时间已过或全体范围未确认返回 `422 FIELD_INVALID`。与普通活动发布共用账号限流，超过每分钟 60 次返回 429。
 
+## SURVEY-02 获取问卷跳转链接（REQ-15、UC-12）
+
+参与者或组织者携带 `YY_SESSION` 请求 `GET /api/v1/opportunities/{opportunityId}/survey-redirect`，无需 CSRF 请求头。点击入口时重新校验角色、本人档案、问卷状态、截止时间和链接格式。组织者发布自己的问卷也须满足目标人群条件。
+
+成功返回 `200` 和 `Cache-Control: no-store`。前端使用 `redirectUrl` 打开外部问卷。`expiresAt` 取问卷截止时间，表示平台允许获取入口的期限。平台不主动访问外部站点，无法判断外部页面是否仍在线，也不接收答卷。
+
+```json
+{
+  "redirectUrl": "https://example.org/forms/study",
+  "expiresAt": "2030-12-01T04:00:00Z"
+}
+```
+
+- 无有效会话返回 `401 UNAUTHENTICATED`。角色无权限、目标人群不匹配或范围配置损坏返回 `403 FORBIDDEN` 并记录审计。
+- ID 无效、非问卷活动、非公开活动或入口不存在返回 `404 RESOURCE_NOT_FOUND`。
+- 已截止、结束或撤销返回 `409 STATE_CONFLICT`。链接格式无效或协议不是 HTTP(S) 返回 `422 LINK_PROTOCOL_INVALID`。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。

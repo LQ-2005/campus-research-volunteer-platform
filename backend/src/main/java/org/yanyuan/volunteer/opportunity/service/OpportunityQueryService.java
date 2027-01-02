@@ -49,7 +49,7 @@ public class OpportunityQueryService {
         }
         boolean survey = "SURVEY".equals(activity.kind());
         boolean surveyEntry = survey && !"ENDED".equals(activity.status())
-                && viewer.roles().contains("PARTICIPANT") && !viewer.roles().contains("ADMIN")
+                && SurveyEntryVisibility.eligibleRole(viewer.roles())
                 && activity.deadline().isAfter(opportunities.currentTime())
                 && surveys.visible(id, viewer.accountId());
         List<Schedule> slots = survey ? List.of() : schedules.findByOpportunity(id);
