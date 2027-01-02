@@ -414,6 +414,16 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=WaitlistJoinEndpointTest" test`，覆盖权限与会话、满员入队与快照加密存储、同键回放与键复用冲突、余量拒绝、模板/授权/资格/档案校验、截止与已开始活动守卫、多人排队序号及已有报名互斥。
 
+## WL-02 主动退出候补（v0.2，REQ-09、UC-10）
+
+本人携带 `YY_SESSION` 和 CSRF 凭据调用 `DELETE /api/v1/opportunities/{opportunityId}/waitlist/me`，无请求体、无 `Idempotency-Key` 要求。与 WL-01 共用开关 `WAITLIST_ENABLED`，关闭时返回 `404`。
+
+- 仅本人（`PARTICIPANT` 且非 `ADMIN`）可退出自己的候补；其他身份返回 `403 FORBIDDEN`，无会话返回 `401`，活动不存在或本人无 `WAITING` 记录返回 `404 RESOURCE_NOT_FOUND`。按 ADR-003 锁序先锁活动、再锁参与者账号行，之后条件状态更新。
+- 成功返回 `204`（`Cache-Control: no-store`），响应无内容。条件更新只结束仍在排队的记录：`WAITING` 转 `CANCELLED`，票号保留（允许空号），他人 `position` 按剩余 `WAITING` 票号升序实时重算，客户端不缓存序号。
+- 退出同事务删除候补侧临时数据（`waitlist_consent` 与其级联的 `waitlist_field` 快照），并写入 `WL-02 CANCELLED` 审计。退出后可重新调用 WL-01 入队，取得新的票号排在队尾；名额占用前后不变。已退出后再次退出返回 `404`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=LeaveWaitlistEndpointTest" test`，覆盖权限与会话、退出清理临时快照与审计、重复退出守卫、序号重算及退出后重新入队。
+
 ## APP-04 取消报名（v0.2，REQ-08、REQ-09）
 
 与 APP-01 共用开关，需设置 `APPLICATION_SUBMIT_ENABLED=true`。参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值 `X-XSRF-TOKEN` 请求头，在 `Idempotency-Key` 放入本次操作新生成的 UUID，请求 `POST /api/v1/applications/{applicationId}/cancel`，无请求体。

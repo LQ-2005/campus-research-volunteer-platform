@@ -109,4 +109,11 @@ public class AuditRepository {
                 VALUES (?, ?, ?, 'WL-01', 'WAITING', ?)
                 """, UUID.randomUUID(), actor, opportunity, request);
     }
+
+    public void appendLeft(UUID actor, UUID opportunity, UUID waitlistId) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, action, result, request_id)
+                VALUES (?, ?, ?, 'WL-02', 'CANCELLED', ?)
+                """, UUID.randomUUID(), actor, opportunity, waitlistId);
+    }
 }

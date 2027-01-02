@@ -113,4 +113,20 @@ public class WaitlistService {
     }
 
     public static class ForbiddenException extends RuntimeException {}
+
+    /** WL-02 主动退出：true 表示已退出；false 表示活动或候补记录不存在。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public boolean leave(String token, UUID id) {
+        var user = auth.current(token);
+        if (!participant(user)) throw new ForbiddenException();
+        UUID actor = user.accountId();
+
+        // ADR-003：先锁活动，再锁参与者账号行，之后做条件状态更新。
+        if (activities.lockSnapshot(id).isEmpty()) return false;
+        accounts.lockParticipant(actor);
+        var left = entries.leave(id, actor);
+        if (left.isEmpty()) return false;
+        audit.left(actor, id, left.get());
+        return true;
+    }
 }

@@ -16,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -60,6 +61,24 @@ public class WaitlistController {
             return response(waitlist.join(token, opportunityId, request, key));
         } catch (TransientDataAccessException retryable) {
             return response(waitlist.join(token, opportunityId, request, key));
+        }
+    }
+
+    @Operation(operationId = "leaveWaitlist", summary = "WL-02 主动退出候补", tags = "候补")
+    @ApiResponse(responseCode = "204", description = "已退出，后续序号由服务端重算")
+    @DeleteMapping("/api/v1/opportunities/{opportunityId}/waitlist/me")
+    public ResponseEntity<?> leaveWaitlist(@CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID opportunityId) {
+        if (!enabled) return missing();
+        // 每次调用从事务代理进入。仅在暂时性故障已回滚后重试一次。
+        try {
+            return waitlist.leave(token, opportunityId)
+                    ? ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build()
+                    : missing();
+        } catch (TransientDataAccessException retryable) {
+            return waitlist.leave(token, opportunityId)
+                    ? ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build()
+                    : missing();
         }
     }
 

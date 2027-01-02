@@ -2,6 +2,7 @@ package org.yanyuan.volunteer.waitlist.mapper;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -68,5 +69,18 @@ public class WaitlistRepository {
 
     public String title(UUID opportunityId) {
         return jdbc.queryForObject("SELECT title FROM opportunity WHERE id = ?", String.class, opportunityId);
+    }
+
+    // WL-02 退出：条件更新只结束仍在排队的记录，票号保留允许空号；position 按 WAITING 实时计算，无需改号。
+    public Optional<UUID> leave(UUID opportunityId, UUID actor) {
+        var left = jdbc.query("""
+                UPDATE waitlist_entry SET status = 'CANCELLED'
+                WHERE opportunity_id = ? AND participant_id = ? AND status = 'WAITING'
+                RETURNING id
+                """, (rs, num) -> rs.getObject("id", UUID.class), opportunityId, actor);
+        if (left.isEmpty()) return Optional.empty();
+        // 退出、失效或补位转入报名时同事务删除临时快照与授权（waitlist_field 级联）。
+        jdbc.update("DELETE FROM waitlist_consent WHERE waitlist_id = ?", left.get(0));
+        return Optional.of(left.get(0));
     }
 }

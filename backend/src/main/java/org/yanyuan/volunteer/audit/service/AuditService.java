@@ -99,4 +99,9 @@ public class AuditService {
     public void queued(UUID actor, UUID opportunity, UUID waitlistId, UUID request) {
         events.appendQueued(actor, opportunity, waitlistId, request);
     }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void left(UUID actor, UUID opportunity, UUID waitlistId) {
+        events.appendLeft(actor, opportunity, waitlistId);
+    }
 }
