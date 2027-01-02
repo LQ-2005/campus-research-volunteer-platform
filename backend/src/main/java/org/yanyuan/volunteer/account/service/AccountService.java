@@ -35,6 +35,13 @@ public class AccountService implements AccountAccess {
                 .orElseGet(() -> new Applicant(user, null, null, null));
     }
 
+    // 名单审核需要跨活动复核参与者的已确认时段，仅按行锁串行化，不校验状态。
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockParticipant(UUID accountId) {
+        accounts.lockParticipant(accountId);
+    }
+
     @Override
     public boolean matchesAudience(UUID accountId, List<String> grades, List<String> majors) {
         if (grades.isEmpty() && majors.isEmpty()) return true;

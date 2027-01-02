@@ -18,7 +18,8 @@ public class ApplicationRepository {
 
     public record ConfirmedSlot(UUID opportunityId, String title, Instant startAt, Instant endAt) {}
 
-    public record ApplicationTarget(UUID id, UUID opportunityId, UUID participantId, String status) {}
+    public record ApplicationTarget(UUID id, UUID opportunityId, UUID participantId, String status,
+                                    Instant submittedAt) {}
 
     public List<ConfirmedSlot> confirmed(UUID actor, UUID target) {
         return jdbc.query("""
@@ -61,11 +62,18 @@ public class ApplicationRepository {
 
     private Optional<ApplicationTarget> selectTarget(UUID application, boolean lock) {
         String sql = """
-                SELECT id, opportunity_id, participant_id, status FROM application WHERE id = ?
+                SELECT id, opportunity_id, participant_id, status, submitted_at FROM application WHERE id = ?
                 """ + (lock ? " FOR UPDATE" : "");
         return jdbc.query(sql, (rs, row) -> new ApplicationTarget(rs.getObject(1, UUID.class),
-                rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4)), application)
+                rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4),
+                rs.getTimestamp(5).toInstant()), application)
                 .stream().findFirst();
+    }
+
+    // 审核决定的条件状态更新是确认与拒绝共用的守卫，仅真正改变一行才继续后续释放或通知。
+    public boolean decide(UUID application, String target) {
+        return jdbc.update("UPDATE application SET status = ? WHERE id = ? AND status = 'PENDING'",
+                target, application) == 1;
     }
 
     // 旧状态条件更新是取消、拒绝与超时共用的释放守卫，只有实际改变一行才允许释放名额。

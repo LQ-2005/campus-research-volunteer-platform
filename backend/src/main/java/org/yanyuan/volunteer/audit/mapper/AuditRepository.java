@@ -88,4 +88,18 @@ public class AuditRepository {
                 VALUES (?, ?, ?, 'LIST-01', 'SUCCESS', '运营者查看报名名单', ?)
                 """, UUID.randomUUID(), actor, opportunity, UUID.randomUUID());
     }
+
+    public void appendDecision(UUID actor, UUID opportunity, UUID application, UUID request, String result) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, application_id, action, result, request_id)
+                VALUES (?, ?, ?, ?, 'LIST-02', ?, ?)
+                """, UUID.randomUUID(), actor, opportunity, application, result, request);
+    }
+
+    public void appendDecisionDenied(UUID actor, UUID opportunity, UUID application, UUID trace) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, application_id, action, result, reason, request_id)
+                VALUES (?, ?, ?, ?, 'LIST-02', 'DENIED', '仅本活动组织者可审核报名', ?)
+                """, UUID.randomUUID(), actor, opportunity, application, trace);
+    }
 }

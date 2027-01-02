@@ -392,6 +392,17 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=RosterEndpointTest" test`，验证权限与审计留痕、空名单、披露字段过滤与可见阶段、保留期过期、状态筛选与分页、非法参数和活动不存在。
 
+## LIST-02 确认或拒绝报名（v0.2，REQ-08、REQ-09、REQ-12、UC-20）
+
+组织者携带 `YY_SESSION`、CSRF 凭据和 `Idempotency-Key` 调用 `POST /api/v1/applications/{applicationId}/decision`，请求体 `{ decision: "CONFIRM"|"REJECT", reason? }`（`reason` 可选、最长 500 字）。与 LIST-01 共用开关 `ROSTER_ENABLED=true`，关闭时返回 `404`。
+
+- 仅本活动组织者可审核；其他账号（含运营者身份）返回 `403 FORBIDDEN` 并以独立事务写入 `LIST-02 DENIED` 审计，报名与名额不变。报名不存在返回 `404`；`decision` 非法或 `reason` 超长返回 `422 FIELD_INVALID`；缺少/非法幂等键或请求体返回 `400`；每账号每分钟超过 60 次返回 `429`。
+- `CONFIRM`：先复核参与者全部已确认时段（ADR-003 锁序：活动 → 参与者账号 → 报名行），冲突返回 `409 SCHEDULE_CONFLICT`（`details` 含冲突活动 ID）并保留原预占；成功把 `PENDING` 转 `CONFIRMED`，不扣减名额，联系方式随即对组织者可见。`REJECT`：条件状态更新作为释放守卫，`PENDING` 转 `REJECTED` 并释放一次预占；活动仍可招募时同事务登记唯一 `promotion_event` 供补位处理器按序补位。
+- 非 `PENDING` 状态或活动已开始、已撤销返回 `409 STATE_CONFLICT`。幂等范围为账号、操作 `LIST-02`、报名 ID 与请求键：24 小时内同键重试回放首次状态码与响应体（含失败结果），不重复释放名额；同键换内容返回 `409 IDEMPOTENCY_KEY_REUSED`。成功决定写入 `LIST-02 CONFIRMED`/`REJECTED` 审计。
+- 响应返回 `200` 和决定后的报名摘要（`applicationId`、`opportunityId`、`opportunityTitle`、`status`、`submittedAt`、`startAt`、`endAt`、`contact`、`contactExpired`），响应带 `Cache-Control: no-store`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=DecisionEndpointTest" test`，验证权限与拒绝审计、确认后联系方式披露与名额不变、拒绝释放与补位登记、时段冲突保留预占、状态与活动守卫、幂等回放和请求校验。
+
 ## APP-04 取消报名（v0.2，REQ-08、REQ-09）
 
 与 APP-01 共用开关，需设置 `APPLICATION_SUBMIT_ENABLED=true`。参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值 `X-XSRF-TOKEN` 请求头，在 `Idempotency-Key` 放入本次操作新生成的 UUID，请求 `POST /api/v1/applications/{applicationId}/cancel`，无请求体。

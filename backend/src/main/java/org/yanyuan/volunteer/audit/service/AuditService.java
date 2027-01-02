@@ -84,4 +84,14 @@ public class AuditService {
     public void recordRosterViewed(UUID actor, UUID opportunity) {
         events.appendRosterViewed(actor, opportunity);
     }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDecision(UUID actor, UUID opportunity, UUID application, UUID request, String result) {
+        events.appendDecision(actor, opportunity, application, request, result);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordDecisionDenied(UUID actor, UUID opportunity, UUID application, UUID traceId) {
+        events.appendDecisionDenied(actor, opportunity, application, traceId);
+    }
 }

@@ -32,6 +32,12 @@ public class AccountRepository {
                 """, UUID.class, operator, applicant);
     }
 
+    // 名单审核按参与者账号行锁串行化跨活动时段复核，不校验会话与状态。
+    public void lockParticipant(UUID accountId) {
+        jdbc.query("SELECT id FROM account WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getObject(1, UUID.class), accountId);
+    }
+
     public void grantOrganizer(UUID applicant) {
         jdbc.update("""
                 INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ORGANIZER', now())

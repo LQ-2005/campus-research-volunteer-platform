@@ -3,21 +3,31 @@ package org.yanyuan.volunteer.roster.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Content;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.audit.service.AuditService;
+import org.yanyuan.volunteer.application.dto.ApplicationResult;
+import org.yanyuan.volunteer.roster.dto.ApplicationDecisionRequest;
 import org.yanyuan.volunteer.roster.dto.PageOfRosterApplications;
 import org.yanyuan.volunteer.roster.service.RosterService;
 
@@ -47,6 +57,24 @@ public class RosterController {
         if (!enabled) return missing();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(rosters.list(token, opportunityId, status, page, size));
+    }
+
+    @Operation(operationId = "decideApplication", summary = "LIST-02 组织者确认或拒绝待审核报名", tags = "名单与邀请")
+    @ApiResponse(responseCode = "200", content = @Content(schema =
+            @Schema(implementation = org.yanyuan.volunteer.roster.dto.ApplicationRosterItem.class)))
+    @PostMapping("/api/v1/applications/{applicationId}/decision")
+    public ResponseEntity<?> decideApplication(@CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID applicationId, @RequestHeader("Idempotency-Key") String requestKey,
+            @RequestBody ApplicationDecisionRequest request) {
+        if (!enabled) return missing();
+        UUID key;
+        try {
+            key = UUID.fromString(requestKey);
+            if (!key.toString().equalsIgnoreCase(requestKey)) return malformed();
+        } catch (IllegalArgumentException ex) {
+            return malformed();
+        }
+        return response(rosters.decide(token, applicationId, request.decision(), request.reason(), key));
     }
 
     private ResponseEntity<?> missing() {
@@ -86,11 +114,35 @@ public class RosterController {
         return response(result);
     }
 
+    @ExceptionHandler(RosterService.DecisionDeniedException.class)
+    ResponseEntity<?> decisionDenied(RosterService.DecisionDeniedException ex) {
+        var result = ApplicationResult.error(403, "FORBIDDEN", "仅本活动组织者可审核报名");
+        var traceId = ((ApplicationResult.ErrorBody) result.body()).traceId();
+        try {
+            audit.recordDecisionDenied(ex.actor(), ex.opportunity(), ex.application(), traceId);
+        } catch (RuntimeException failure) {
+            log.error("LIST-02 denied audit failed, traceId={}, exception={}",
+                    traceId, failure.getClass().getName());
+        }
+        return response(result);
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MissingRequestHeaderException.class})
+    ResponseEntity<?> malformed() {
+        return enabled ? response(ErrorBody.of("INVALID_REQUEST", "请求格式或幂等键无效")) : missing();
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<?> failed(Exception ex) {
-        var result = ErrorBody.of("INTERNAL_ERROR", "名单查询失败，请稍后重试");
+        var result = ErrorBody.of("INTERNAL_ERROR", "名单处理失败，请稍后重试");
         log.error("LIST-01 failed, traceId={}, exception={}", result.traceId(), ex.toString(), ex);
         return response(result);
+    }
+
+    private ResponseEntity<?> response(ApplicationResult result) {
+        var builder = ResponseEntity.status(result.status()).cacheControl(CacheControl.noStore());
+        if (result.status() == 429) builder.header(HttpHeaders.RETRY_AFTER, "60");
+        return builder.body(result.body());
     }
 
     private record ErrorBody(String code, String message, String field, UUID traceId) {
