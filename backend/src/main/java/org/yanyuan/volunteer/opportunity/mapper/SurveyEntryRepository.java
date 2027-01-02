@@ -17,6 +17,10 @@ public class SurveyEntryRepository {
         @Override public String toString() { return "Entry[redacted]"; }
     }
 
+    public void save(UUID id, String url, String audience) {
+        jdbc.update("INSERT INTO survey_entry(opportunity_id, url, audience) VALUES (?, ?, ?)", id, url, audience);
+    }
+
     public Optional<Entry> findByOpportunity(UUID id) {
         return jdbc.query("SELECT url, audience FROM survey_entry WHERE opportunity_id = ?",
                 (rs, row) -> new Entry(rs.getString("url"), rs.getString("audience")), id).stream().findFirst();

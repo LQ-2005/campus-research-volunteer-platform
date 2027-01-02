@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.yanyuan.volunteer.account.service.SessionStore;
 import org.yanyuan.volunteer.opportunity.mapper.ScheduleRepository;
+import org.yanyuan.volunteer.opportunity.mapper.SurveyEntryRepository;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -37,6 +38,8 @@ class OpportunityPublishEndpointTest {
     @Autowired ObjectMapper json;
     @Autowired SessionStore sessions;
     @MockitoSpyBean ScheduleRepository schedules;
+    @MockitoSpyBean SurveyEntryRepository surveys;
+    private static final String SURVEYS = PATH + "/surveys";
     private final UUID owner = UUID.randomUUID();
     private final Instant start = Instant.now().plus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
     private Cookie session, csrf;
@@ -62,6 +65,7 @@ class OpportunityPublishEndpointTest {
     void cleanup() {
         if (session != null) sessions.revoke(session.getValue());
         String owned = " WHERE opportunity_id IN (SELECT id FROM opportunity WHERE owner_id = ?)";
+        jdbc.update("DELETE FROM survey_entry" + owned, owner);
         jdbc.update("DELETE FROM template_field" + owned, owner);
         jdbc.update("DELETE FROM template" + owned, owner);
         jdbc.update("DELETE FROM schedule" + owned, owner);
@@ -69,6 +73,106 @@ class OpportunityPublishEndpointTest {
         jdbc.update("DELETE FROM opportunity WHERE owner_id = ?", owner);
         jdbc.update("DELETE FROM role_assignment WHERE account_id = ?", owner);
         jdbc.update("DELETE FROM account WHERE id = ?", owner);
+    }
+
+    private ObjectNode survey() {
+        var request = json.createObjectNode().put("title", " 学习习惯调查 ").put("deadline", start.toString())
+                .put("surveyUrl", "https://example.org/forms/1");
+        request.putObject("audience");
+        return request;
+    }
+
+    private MockHttpServletRequestBuilder submitSurvey(ObjectNode request) {
+        return post(SURVEYS).contentType("application/json").content(request.toString())
+                .cookie(csrf).header("X-XSRF-TOKEN", csrf.getValue());
+    }
+
+    @Test
+    void publishesConfirmedSurveyWithoutOfflineRegistrationOrLinkDisclosure() throws Exception {
+        var request = survey().put("confirmAllAudience", true).put("capacity", 100).put("answers", "private");
+        var response = mvc.perform(submitSurvey(request).cookie(session)).andExpect(status().isCreated())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.title").value("学习习惯调查")).andExpect(jsonPath("$.type").value("SURVEY"))
+                .andExpect(jsonPath("$.status").value("RECRUITING")).andExpect(jsonPath("$.schedules").isEmpty())
+                .andExpect(jsonPath("$.surveyEntry").value(true)).andExpect(jsonPath("$.viewerCanApply").value(false))
+                .andExpect(jsonPath("$.surveyUrl").doesNotExist()).andExpect(jsonPath("$.audience").doesNotExist())
+                .andExpect(jsonPath("$.answers").doesNotExist()).andReturn().getResponse();
+        var id = UUID.fromString(json.readTree(response.getContentAsByteArray()).get("opportunityId").asText());
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM opportunity o JOIN survey_entry e ON e.opportunity_id = o.id
+                JOIN template t ON t.opportunity_id = o.id
+                WHERE o.id = ? AND o.owner_id = ? AND o.capacity IS NULL AND o.application_mode IS NULL
+                  AND o.occupied = 0 AND e.url = ? AND e.audience = '{}' AND t.version = 1
+                  AND NOT EXISTS (SELECT 1 FROM schedule WHERE opportunity_id = o.id)
+                """, Integer.class, id, owner, request.get("surveyUrl").asText()));
+        mvc.perform(get(PATH + "/" + id).cookie(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.surveyEntry").value(true)).andExpect(jsonPath("$.surveyUrl").doesNotExist());
+    }
+
+    @Test
+    void scopedSurveyDoesNotGrantPublisherAnAudienceBypass() throws Exception {
+        var request = survey().put("surveyUrl", "http://example.org/form");
+        request.withObject("/audience").putArray("grades").add("2026");
+        mvc.perform(submitSurvey(request).cookie(session)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.surveyEntry").value(false));
+    }
+
+    private void invalidSurvey(ObjectNode request, String field) throws Exception {
+        mvc.perform(submitSurvey(request).cookie(session)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("FIELD_INVALID")).andExpect(jsonPath("$.field").value(field));
+        noActivity();
+    }
+
+    @Test
+    void validatesSurveyFieldsAndExplicitAllAudienceConsent() throws Exception {
+        invalidSurvey(survey(), "confirmAllAudience");
+        var request = survey().put("confirmAllAudience", false);
+        request.withObject("/audience").putArray("majors");
+        invalidSurvey(request, "confirmAllAudience");
+        request.put("confirmAllAudience", true).remove("audience");
+        invalidSurvey(request, "audience");
+        request.putObject("audience").putArray("grades").add(" ");
+        invalidSurvey(request, "audience");
+        request.putObject("audience").putArray("grade").add("2026");
+        invalidSurvey(request, "audience");
+        invalidSurvey(survey().put("title", " "), "title");
+        invalidSurvey(survey().put("deadline", "2020-01-01T00:00:00Z"), "deadline");
+        invalidSurvey(survey().put("surveyUrl", "https://example.org/" + "a".repeat(2048)), "surveyUrl");
+        mvc.perform(submitSurvey(survey().put("confirmAllAudience", "true")).cookie(session))
+                .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ftp://example.org/form", "javascript:alert(1)", "https:///form", "https://bad host"})
+    void rejectsInvalidSurveyLinks(String url) throws Exception {
+        mvc.perform(submitSurvey(survey().put("surveyUrl", url).put("confirmAllAudience", true)).cookie(session))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LINK_PROTOCOL_INVALID"));
+        noActivity();
+    }
+
+    @Test
+    void surveyRequiresCsrfSessionAndActiveOrganizer() throws Exception {
+        var request = survey().put("confirmAllAudience", true);
+        mvc.perform(post(SURVEYS).cookie(session).contentType("application/json").content(request.toString()))
+                .andExpect(status().isForbidden());
+        mvc.perform(submitSurvey(request)).andExpect(status().isUnauthorized());
+        jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ? AND role = 'ORGANIZER'", owner);
+        var response = mvc.perform(submitSurvey(request).cookie(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN")).andReturn().getResponse();
+        var trace = UUID.fromString(json.readTree(response.getContentAsByteArray()).get("traceId").asText());
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM audit_event WHERE actor_id = ? AND request_id = ?
+                  AND action = 'SURVEY-01' AND result = 'DENIED'
+                """, Integer.class, owner, trace));
+        noActivity();
+    }
+
+    @Test
+    void surveyEntryFailureRollsBackActivityAndTemplate() throws Exception {
+        doThrow(new IllegalStateException("test")).when(surveys).save(any(), anyString(), anyString());
+        mvc.perform(submitSurvey(survey().put("confirmAllAudience", true)).cookie(session))
+                .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+        noActivity();
     }
 
     private MockHttpServletRequestBuilder publish() {

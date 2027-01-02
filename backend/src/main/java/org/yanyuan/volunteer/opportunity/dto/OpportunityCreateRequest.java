@@ -51,7 +51,7 @@ public record OpportunityCreateRequest(
         return value;
     }
 
-    private static String text(JsonNode body, String key) {
+    static String text(JsonNode body, String key) {
         var value = body.get(key);
         if (value == null || value.isNull()) return null;
         if (!value.isTextual()) throw new IllegalArgumentException();
@@ -65,7 +65,7 @@ public record OpportunityCreateRequest(
         return value.intValue();
     }
 
-    private static Instant time(JsonNode body, String key) {
+    static Instant time(JsonNode body, String key) {
         String raw = text(body, key);
         if (raw == null || raw.isBlank()) return null;
         // 在校验前统一到 PostgreSQL timestamptz 的微秒精度。
