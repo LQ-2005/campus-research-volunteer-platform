@@ -6,6 +6,8 @@ import static org.yanyuan.volunteer.application.dto.ApplicationResult.invalid;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ import org.yanyuan.volunteer.audit.service.AuditService;
 import org.yanyuan.volunteer.audit.service.DisclosureService;
 import org.yanyuan.volunteer.opportunity.service.OpportunityAccess;
 import org.yanyuan.volunteer.opportunity.service.OpportunityAccess.Snapshot;
+import org.yanyuan.volunteer.waitlist.dto.PageOfWaitlist;
 import org.yanyuan.volunteer.waitlist.dto.WaitlistJoinResponse;
 import org.yanyuan.volunteer.waitlist.mapper.WaitlistRepository;
 
@@ -128,5 +131,42 @@ public class WaitlistService {
         if (left.isEmpty()) return false;
         audit.left(actor, id, left.get());
         return true;
+    }
+
+    public static class InvalidQueryException extends RuntimeException {
+        private final String field;
+
+        InvalidQueryException(String field) {
+            this.field = field;
+        }
+
+        public String field() {
+            return field;
+        }
+    }
+
+    /** WL-03 本人候补分页列表：position 按有效队列实时计算，补位确认时限由服务端计算。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageOfWaitlist listMine(String token, int page, int size) {
+        var user = auth.current(token);
+        if (!participant(user)) throw new ForbiddenException();
+        if (page < 1) throw new InvalidQueryException("page");
+        if (size < 1 || size > 20) throw new InvalidQueryException("size");
+        UUID actor = user.accountId();
+        long total = entries.countMine(actor);
+        long pages = Math.ceilDiv(total, size);
+        long offset = (page - 1L) * size;
+        if (offset >= total) return new PageOfWaitlist(List.of(), page, size, total, pages);
+        var items = entries.findMine(actor, size, offset).stream()
+                .map(row -> new WaitlistJoinResponse(row.id(), row.opportunityId(), row.title(),
+                        (int) entries.positionOf(row.opportunityId(), row.ticket(), row.status()),
+                        row.status(), row.joinedAt(), promotionDeadline(row)))
+                .toList();
+        return new PageOfWaitlist(items, page, size, total, pages);
+    }
+
+    // 审核补位进入待审时，补位确认时限取报名 deadline；其余状态不适用。
+    private Instant promotionDeadline(WaitlistRepository.WaitlistRow row) {
+        return "PROMOTED".equals(row.status()) && "PENDING".equals(row.applicationStatus()) ? row.deadline() : null;
     }
 }

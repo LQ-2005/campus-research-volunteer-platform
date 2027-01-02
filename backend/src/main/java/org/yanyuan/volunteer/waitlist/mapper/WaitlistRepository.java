@@ -83,4 +83,44 @@ public class WaitlistRepository {
         jdbc.update("DELETE FROM waitlist_consent WHERE waitlist_id = ?", left.get(0));
         return Optional.of(left.get(0));
     }
+
+    /** WL-03 行数据：application_status/deadline 仅在候补已补位时用于计算补位确认时限。 */
+    public record WaitlistRow(UUID id, UUID opportunityId, String title, long ticket, String status,
+                              Instant joinedAt, String applicationStatus, Instant deadline) {}
+
+    public long countMine(UUID actor) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM waitlist_entry WHERE participant_id = ?", Long.class, actor);
+    }
+
+    public List<WaitlistRow> findMine(UUID actor, int limit, long offset) {
+        return jdbc.query("""
+                SELECT w.id, w.opportunity_id, o.title, w.ticket, w.status, w.joined_at,
+                       a.status AS application_status, a.deadline
+                FROM waitlist_entry w
+                JOIN opportunity o ON o.id = w.opportunity_id
+                LEFT JOIN application a ON a.id = w.application_id
+                WHERE w.participant_id = ?
+                ORDER BY w.joined_at DESC, w.id DESC
+                LIMIT ? OFFSET ?
+                """, (rs, num) -> new WaitlistRow(rs.getObject("id", UUID.class),
+                rs.getObject("opportunity_id", UUID.class), rs.getString("title"), rs.getLong("ticket"),
+                rs.getString("status"), rs.getTimestamp("joined_at").toInstant(),
+                rs.getString("application_status"),
+                rs.getTimestamp("deadline") == null ? null : rs.getTimestamp("deadline").toInstant()),
+                actor, limit, offset);
+    }
+
+    // WL-03 序号：WAITING 按该活动有效队列实时计算；其他状态按加入时的票号顺序计算，原票号不变。
+    public long positionOf(UUID opportunityId, long ticket, String status) {
+        if ("WAITING".equals(status)) {
+            return jdbc.queryForObject("""
+                    SELECT count(*) FROM waitlist_entry
+                    WHERE opportunity_id = ? AND status = 'WAITING' AND ticket <= ?
+                    """, Long.class, opportunityId, ticket);
+        }
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM waitlist_entry WHERE opportunity_id = ? AND ticket <= ?",
+                Long.class, opportunityId, ticket);
+    }
 }

@@ -3,6 +3,7 @@ package org.yanyuan.volunteer.waitlist.controller;
 import static org.yanyuan.volunteer.application.dto.ApplicationResult.error;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -18,10 +19,12 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.yanyuan.volunteer.account.service.AuthService;
@@ -82,6 +85,15 @@ public class WaitlistController {
         }
     }
 
+    @Operation(operationId = "listMyWaitlist", summary = "WL-03 查看我的候补", tags = "候补")
+    @GetMapping("/api/v1/me/waitlist")
+    public ResponseEntity<?> listMyWaitlist(@CookieValue(name = "YY_SESSION", required = false) String token,
+            @Parameter(schema = @Schema(minimum = "1")) @RequestParam(defaultValue = "1") int page,
+            @Parameter(schema = @Schema(minimum = "1", maximum = "20")) @RequestParam(defaultValue = "20") int size) {
+        if (!enabled) return missing();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(waitlist.listMine(token, page, size));
+    }
+
     private ResponseEntity<?> missing() {
         return response(error(404, "RESOURCE_NOT_FOUND", "资源不存在"));
     }
@@ -104,7 +116,12 @@ public class WaitlistController {
 
     @ExceptionHandler(WaitlistService.ForbiddenException.class)
     ResponseEntity<?> forbidden() {
-        return response(error(403, "FORBIDDEN", "仅参与者可加入候补"));
+        return response(error(403, "FORBIDDEN", "仅参与者可使用候补功能"));
+    }
+
+    @ExceptionHandler(WaitlistService.InvalidQueryException.class)
+    ResponseEntity<?> invalidQuery(WaitlistService.InvalidQueryException ex) {
+        return response(error(422, "FIELD_INVALID", "查询参数无效", ex.field(), java.util.List.of()));
     }
 
     @ExceptionHandler(Exception.class)

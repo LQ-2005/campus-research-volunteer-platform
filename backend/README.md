@@ -424,6 +424,16 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=LeaveWaitlistEndpointTest" test`，覆盖权限与会话、退出清理临时快照与审计、重复退出守卫、序号重算及退出后重新入队。
 
+## WL-03 查看我的候补（v0.2，REQ-09、UC-10）
+
+本人携带 `YY_SESSION` 调用 `GET /api/v1/me/waitlist`，支持 `page`（≥1，默认 1）和 `size`（1~20，默认 20）分页。与 WL-01 共用开关 `WAITLIST_ENABLED`，关闭时返回 `404`；无会话返回 `401`，非参与者身份返回 `403`，分页参数越界返回 `422 FIELD_INVALID`（`field` 标明 `page` 或 `size`）。
+
+- 返回 `200` 和 `Cache-Control: no-store` 的分页列表：`items`（`waitlistId`、`opportunityId`、`opportunityTitle`、`position`、`status`、`joinedAt`、`promotionDeadline`）、`page`、`size`、`total`、`totalPages`。按加入时间倒序排列，跨活动聚合本人全部候补记录（含已退出、已失效的历史条目，`status` 标明当前状态）。
+- `position` 由服务端实时计算：`WAITING` 按该活动有效队列票号升序从 1 计算，前序成员退出后自动前移；其他状态按加入时的票号顺序计算，原票号不变。
+- `promotionDeadline` 仅在审核补位已把候补转 `PROMOTED` 且关联报名仍为 `PENDING` 时返回该报名的审核截止（服务端取配置时长届满与活动首次开始的较早时刻，Q-02），其余状态为空。审核确认模式下补位记录同时出现在「我的报名」`PENDING`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=ListMyWaitlistEndpointTest" test`，覆盖权限与会话、实时序号与状态展示、退出后序号重算、跨活动分页倒序及 PROMOTED 条目的补位确认时限。
+
 ## APP-04 取消报名（v0.2，REQ-08、REQ-09）
 
 与 APP-01 共用开关，需设置 `APPLICATION_SUBMIT_ENABLED=true`。参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值 `X-XSRF-TOKEN` 请求头，在 `Idempotency-Key` 放入本次操作新生成的 UUID，请求 `POST /api/v1/applications/{applicationId}/cancel`，无请求体。
