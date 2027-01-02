@@ -1,6 +1,7 @@
 package org.yanyuan.volunteer.opportunity.mapper;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -13,6 +14,23 @@ public class TemplateRepository {
 
     public TemplateRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public record Snapshot(int version, boolean candidatePool, String consentNotice, String dataUsage,
+                           String confidentiality, List<String> disclosureFields) {}
+
+    public Snapshot findByOpportunity(UUID id) {
+        return jdbc.query("""
+                SELECT version, candidate_pool, consent_notice, data_use_notice, confidentiality_notice,
+                       ARRAY(SELECT field_code FROM template_field
+                             WHERE opportunity_id = t.opportunity_id AND purpose = 'DISCLOSE'
+                             ORDER BY field_code) AS disclosure
+                FROM template t WHERE t.opportunity_id = ?
+                """, (rs, row) -> new Snapshot(rs.getInt("version"), rs.getBoolean("candidate_pool"),
+                rs.getString("consent_notice"), rs.getString("data_use_notice"), rs.getString("confidentiality_notice"),
+                List.of((String[]) rs.getArray("disclosure").getArray())), id).stream().findFirst()
+                // V8 之前的活动可能没有实例模板，默认不披露任何字段。
+                .orElseGet(() -> new Snapshot(1, false, null, null, null, List.of()));
     }
 
     public void save(UUID id, Template template, OpportunityCreateRequest request) {

@@ -16,6 +16,17 @@ public class ProfileRepository {
         this.jdbc = jdbc;
     }
 
+    public boolean matchesAudience(UUID accountId, List<String> grades, List<String> majors) {
+        return jdbc.query("SELECT grade, major FROM profile WHERE account_id = ?", rs -> {
+            if (!rs.next()) return false;
+            return matches(grades, rs.getString("grade")) && matches(majors, rs.getString("major"));
+        }, accountId);
+    }
+
+    private static boolean matches(List<String> allowed, String value) {
+        return allowed.isEmpty() || (value != null && allowed.contains(value));
+    }
+
     public boolean lockAccount(UUID id) {
         return !jdbc.query("SELECT id FROM account WHERE id = ? AND status = 'ACTIVE' FOR UPDATE",
                 (rs, row) -> rs.getObject(1, UUID.class), id).isEmpty();

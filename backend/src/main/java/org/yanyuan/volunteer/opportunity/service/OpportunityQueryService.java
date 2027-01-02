@@ -3,15 +3,21 @@ package org.yanyuan.volunteer.opportunity.service;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.AuthService;
+import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest.Schedule;
+import org.yanyuan.volunteer.opportunity.dto.OpportunityDetail;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityFilter;
 import org.yanyuan.volunteer.opportunity.dto.PageOfOpportunitySummaries;
 import org.yanyuan.volunteer.opportunity.dto.Template.OpportunityType;
 import org.yanyuan.volunteer.opportunity.mapper.OpportunityRepository;
+import org.yanyuan.volunteer.opportunity.mapper.ScheduleRepository;
+import org.yanyuan.volunteer.opportunity.mapper.TemplateRepository;
 
 @Service
 public class OpportunityQueryService {
@@ -19,11 +25,46 @@ public class OpportunityQueryService {
             "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})");
     private final AuthService auth;
     private final OpportunityRepository opportunities;
+    private final ScheduleRepository schedules;
+    private final TemplateRepository templates;
+    private final SurveyEntryVisibility surveys;
 
-    public OpportunityQueryService(AuthService auth, OpportunityRepository opportunities) {
+    public OpportunityQueryService(AuthService auth, OpportunityRepository opportunities,
+                                   ScheduleRepository schedules, TemplateRepository templates,
+                                   SurveyEntryVisibility surveys) {
         this.auth = auth;
         this.opportunities = opportunities;
+        this.schedules = schedules;
+        this.templates = templates;
+        this.surveys = surveys;
     }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public OpportunityDetail getDetail(String token, UUID id) {
+        var viewer = auth.current(token);
+        var activity = opportunities.findById(id).orElseThrow(NotFoundException::new);
+        var template = templates.findByOpportunity(id);
+        if ("WITHDRAWN".equals(activity.status())) {
+            return OpportunityDetail.withdrawn(id, activity.deadline(), template.version());
+        }
+        boolean survey = "SURVEY".equals(activity.kind());
+        boolean surveyEntry = survey && !"ENDED".equals(activity.status())
+                && viewer.roles().contains("PARTICIPANT") && !viewer.roles().contains("ADMIN")
+                && activity.deadline().isAfter(opportunities.currentTime())
+                && surveys.visible(id, viewer.accountId());
+        List<Schedule> slots = survey ? List.of() : schedules.findByOpportunity(id);
+        var first = slots.isEmpty() ? null : slots.getFirst();
+        var end = slots.stream().map(Schedule::endAt).max(Instant::compareTo).orElse(null);
+        // v0.1 尚未开放报名，viewerCanApply 与发布响应一致。问卷入口独立判断。
+        return new OpportunityDetail(id, activity.title(), activity.kind(), activity.status(),
+                first == null ? null : first.startAt(), end, first == null ? null : first.location(),
+                activity.capacity(), activity.remaining(), activity.mode(), template.candidatePool(),
+                activity.deadline(), activity.description(), slots, activity.eligibility(), activity.materials(),
+                survey ? List.of() : template.disclosureFields(), template.consentNotice(), template.dataUsage(),
+                template.confidentiality(), surveyEntry, template.version(), false, false, null);
+    }
+
+    public static class NotFoundException extends RuntimeException {}
 
     // 计数与分页共享数据库快照，避免并发发布时总数和当前页不一致。
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

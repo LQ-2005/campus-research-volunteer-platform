@@ -15,6 +15,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -57,13 +58,27 @@ public class OpportunityController {
                 .body(queries.search(token, type, keyword, timeFrom, timeTo, page, size));
     }
 
+    @Operation(operationId = "getOpportunityDetail", summary = "OPP-02 查看活动详情", tags = "机会与模板")
+    @GetMapping("/api/v1/opportunities/{opportunityId}")
+    public ResponseEntity<OpportunityDetail> getOpportunityDetail(
+            @CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID opportunityId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queries.getDetail(token, opportunityId));
+    }
+
+    @ExceptionHandler(OpportunityQueryService.NotFoundException.class)
+    ResponseEntity<OpportunityError> notFound() {
+        return error(404, "RESOURCE_NOT_FOUND", "活动不存在或不可见", null);
+    }
+
     @ExceptionHandler(OpportunityQueryService.InvalidFilterException.class)
     ResponseEntity<OpportunityError> invalidFilter(OpportunityQueryService.InvalidFilterException ex) {
         return error(422, "FIELD_INVALID", "活动筛选条件无效", ex.field());
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    ResponseEntity<OpportunityError> invalidPage(MethodArgumentTypeMismatchException ex) {
+    ResponseEntity<OpportunityError> invalidParameter(MethodArgumentTypeMismatchException ex) {
+        if ("opportunityId".equals(ex.getName())) return notFound();
         return error(422, "FIELD_INVALID", "分页参数必须为整数", ex.getName());
     }
 

@@ -35,7 +35,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V8 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V8 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V9 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V9 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -260,6 +260,19 @@ GET /api/v1/opportunities?type=VOLUNTEER&keyword=图书&timeFrom=2030-05-01T00:0
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunitySearchEndpointTest" test`，验证发布后跨账号检索、可见状态、组合筛选、时段去重和 500 条数据分页。NFR-02 性能复测需在隔离库中准备 500 条公开活动，登录后每页请求 20 条，预热后轮询 25 页，统计 HTTP 响应时间 P95 和错误率。
 
+## OPP-02 查看活动详情（REQ-04、REQ-05、UC-05）
+
+使用 OPP-01 列表中的 `opportunityId`，携带有效的 `YY_SESSION` 调用 `GET /api/v1/opportunities/{opportunityId}`。只读查询无需 CSRF 请求头。响应禁止缓存。
+
+- 已登录用户可以查看 `RECRUITING`、`IN_PROGRESS` 和 `ENDED` 活动。按开始时间排列全部时段，时长按分钟计算。摘要使用最早开始、最晚结束和首个时段地点。各时段共享名额，`remainingSeats` 为容量减去已占用数。
+- 未填写的地点、资格、物品及调研说明等可选字段返回 `null`，前端可显示“未提供”。`disclosureFields` 仅列出模板中 `DISCLOSE` 的字段代码，无披露项时为空数组。没有实例模板的历史活动按版本 1 处理，默认关闭候选池，披露范围为空。
+- 前端按 `deadline` 判断截止，接口保留原活动状态。v0.1 尚未开放报名提交，`viewerCanApply` 为 `false`。历史链接指向已撤销活动时返回 `200 WITHDRAWN`，不展示标题、正文、地点、时段或披露内容。
+- 无效会话或封禁账号返回 `401 UNAUTHENTICATED`。活动不存在、ID 无效、草稿、待审核或已驳回均返回 `404 RESOURCE_NOT_FOUND`。
+
+V9 按 C09 创建 `survey_entry`。详情只返回布尔值 `surveyEntry`，不返回外部地址、目标人群配置或用户档案。问卷未结束且未截止、链接协议为 HTTP(S)、当前参与者符合范围时入口可见。目标人群以 JSON 文本保存，例如 `{"grades":["2026"],"majors":["数学"]}`。年级和专业分别匹配，同一维度任选一个，两项均有限制时须同时满足。空对象表示全体参与者，配置缺失或损坏时隐藏入口。问卷发布和跳转接口另行实现。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunityDetailEndpointTest,OpportunityMigrationTest,HealthEndpointTest" test`，覆盖跨账号发布、检索与详情读取、字段披露、历史链接、问卷可见性、V8 升级和 V9 就绪检查。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
@@ -274,7 +287,7 @@ V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：�
 
 ## 后端 CI
 
-涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、活动发布与检索、就绪检查及迁移约束测试。
+涉及后端、Compose 或 CI 配置的 PR 以及合入 main 的相关改动会触发 [Backend CI](../.github/workflows/backend.yml)。工作流在新运行器上生成临时密码，启动空的 PostgreSQL 16，再用 Java 21 执行 `mvn -B -ntp -f backend/pom.xml verify`，包含注册接口、活动发布、检索与详情查询、就绪检查及迁移约束测试。
 
 ## 项目结构
 

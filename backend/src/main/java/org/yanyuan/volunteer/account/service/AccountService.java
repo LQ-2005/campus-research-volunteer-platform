@@ -1,19 +1,29 @@
 package org.yanyuan.volunteer.account.service;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.mapper.AccountRepository;
+import org.yanyuan.volunteer.account.mapper.ProfileRepository;
 
 @Service
 public class AccountService implements AccountAccess {
     private final AccountRepository accounts;
     private final AuthService auth;
+    private final ProfileRepository profiles;
 
-    public AccountService(AccountRepository accounts, AuthService auth) {
+    public AccountService(AccountRepository accounts, AuthService auth, ProfileRepository profiles) {
         this.accounts = accounts;
         this.auth = auth;
+        this.profiles = profiles;
+    }
+
+    @Override
+    public boolean matchesAudience(UUID accountId, List<String> grades, List<String> majors) {
+        if (grades.isEmpty() && majors.isEmpty()) return true;
+        return profiles.matchesAudience(accountId, grades, majors);
     }
 
     @Override

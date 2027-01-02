@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -84,6 +85,24 @@ public class OpportunityRepository {
                     rs.getObject("remaining", Integer.class), rs.getString("application_mode"), rs.getBoolean("candidate_pool"));
         }, args.toArray());
         return new PageOfOpportunitySummaries(items, filter.page(), filter.size(), total, pages);
+    }
+
+    public record DetailRow(UUID id, String title, String kind, String status, Instant deadline,
+                            String description, Integer capacity, Integer remaining, String mode,
+                            String eligibility, String materials) {}
+
+    public Optional<DetailRow> findById(UUID id) {
+        // 已撤销活动仅供历史链接显示状态，非公开的草稿、待审和驳回活动不可查询。
+        return jdbc.query("""
+                SELECT id, title, kind, status, deadline_at, description, capacity,
+                       capacity - occupied AS remaining, application_mode, eligibility, materials
+                FROM opportunity
+                WHERE id = ? AND status IN ('RECRUITING', 'IN_PROGRESS', 'ENDED', 'WITHDRAWN')
+                """, (rs, row) -> new DetailRow(rs.getObject("id", UUID.class), rs.getString("title"),
+                rs.getString("kind"), rs.getString("status"), rs.getTimestamp("deadline_at").toInstant(),
+                rs.getString("description"), rs.getObject("capacity", Integer.class),
+                rs.getObject("remaining", Integer.class), rs.getString("application_mode"),
+                rs.getString("eligibility"), rs.getString("materials")), id).stream().findFirst();
     }
 
     public Instant currentTime() {
