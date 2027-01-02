@@ -74,4 +74,14 @@ public class AuditService {
         // application_id 引用活动报名，不能填入资格申请 ID。
         events.append(actor, null, "DENIED", reason + "，资格申请 " + target, traceId);
     }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordRosterDenied(UUID actor, UUID opportunity, UUID traceId) {
+        events.appendRosterDenied(actor, opportunity, traceId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordRosterViewed(UUID actor, UUID opportunity) {
+        events.appendRosterViewed(actor, opportunity);
+    }
 }

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -95,6 +96,26 @@ public class DisclosureService {
             return ByteBuffer.allocate(iv.length + data.length).put(iv).put(data).array();
         } catch (GeneralSecurityException | IllegalArgumentException ex) {
             throw new IllegalStateException("无法保存报名快照", ex);
+        }
+    }
+
+    /** 读取侧解密：AAD 与加密时一致，密文缺失或损坏一律失败关闭。 */
+    public String decrypt(UUID application, String code, byte[] data) {
+        try {
+            byte[] bytes = Base64.getDecoder().decode(key);
+            if (bytes.length != 32) throw new IllegalStateException("报名快照密钥配置无效");
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            byte[] iv = new byte[12];
+            buffer.get(iv);
+            byte[] payload = new byte[buffer.remaining()];
+            buffer.get(payload);
+            // GCM 解密必须显式给出参数说明，仅凭密文前缀无法自动推导 IV。
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(bytes, "AES"), new GCMParameterSpec(128, iv));
+            cipher.updateAAD((application + ":" + code).getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(payload), StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException | IllegalArgumentException ex) {
+            throw new IllegalStateException("无法读取报名快照", ex);
         }
     }
 }

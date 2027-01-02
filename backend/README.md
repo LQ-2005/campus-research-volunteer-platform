@@ -377,6 +377,21 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=MyApplicationsEndpointTest" test`，验证权限、本人隔离、状态筛选、时段摘要与分页。
 
+## LIST-01 查看活动报名名单（v0.2，REQ-08、REQ-12、UC-20）
+
+组织者或运营者携带 `YY_SESSION` 调用 `GET /api/v1/opportunities/{opportunityId}/applications`，与 APP-01 提交报名共用路径、方法不同。功能由独立开关控制，需设置 `ROSTER_ENABLED=true`，关闭时返回 `404 RESOURCE_NOT_FOUND`。
+
+查询参数与 APP-02 相同：`status` 可选过滤八种报名状态，`page` 默认 1，`size` 默认 20、范围 1～20；非法取值返回 `422 FIELD_INVALID`，类型错误返回 `400 INVALID_REQUEST`。名单按提交时间倒序稳定分页，响应带 `Cache-Control: no-store`，结构为 `items`、`page`、`size`、`total`、`totalPages`，每项包含 `applicationId`、`opportunityId`、`opportunityTitle`、`status`、`submittedAt` 及活动时段摘要 `startAt`、`endAt`。
+
+访问控制与隐私规则（UC-20）：
+
+- 仅本活动组织者（活动所有者）可查看；其他账号返回 `403 FORBIDDEN` 并以独立事务写入 `LIST-01 DENIED` 审计留痕。
+- 运营角色（ADMIN）可查看任意活动名单，每次成功查看在同一事务写入 `LIST-01 SUCCESS` 审计留痕；组织者本人查看不写审计。
+- 联系方式只解密报名授权范围（`disclosure_field`）内声明的字段：确认后的报名（`CONFIRMED`、`COMPLETED`、`ABSENT`）返回 `contact` 映射，待审核等未到可见阶段的报名不返回 `contact`；保留期已过或授权被撤回时 `contactExpired=true` 且 `contact` 缺省。快照解密失败一律报错，不降级返回密文。
+- 活动不存在返回 `404 RESOURCE_NOT_FOUND`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=RosterEndpointTest" test`，验证权限与审计留痕、空名单、披露字段过滤与可见阶段、保留期过期、状态筛选与分页、非法参数和活动不存在。
+
 ## APP-04 取消报名（v0.2，REQ-08、REQ-09）
 
 与 APP-01 共用开关，需设置 `APPLICATION_SUBMIT_ENABLED=true`。参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值 `X-XSRF-TOKEN` 请求头，在 `Idempotency-Key` 放入本次操作新生成的 UUID，请求 `POST /api/v1/applications/{applicationId}/cancel`，无请求体。

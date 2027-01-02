@@ -29,6 +29,8 @@ app:
   opportunity:
     withdraw-enabled: ${OPPORTUNITY_WITHDRAW_ENABLED:false}
     unpublish-enabled: ${OPPORTUNITY_UNPUBLISH_ENABLED:false}
+  roster:
+    enabled: ${ROSTER_ENABLED:false}
   profile:
     phone-key: ${PROFILE_PHONE_KEY:}
   oauth:
