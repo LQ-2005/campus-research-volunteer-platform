@@ -37,7 +37,10 @@ public class OpportunitySchemaHealthIndicator extends AbstractHealthIndicator {
                     SELECT 1 FROM flyway_schema_history WHERE version = '9' AND success
                 ) AND EXISTS (
                     SELECT 1 FROM flyway_schema_history WHERE version = '10' AND success
+                ) AND EXISTS (
+                    SELECT 1 FROM flyway_schema_history WHERE version = '11' AND success
                 ) AND to_regclass('organizer_request') IS NOT NULL
+                  AND to_regclass('decision_opportunity') IS NOT NULL
                   AND to_regclass('application') IS NOT NULL
                   AND to_regclass('invitation') IS NOT NULL
                   AND to_regclass('waitlist_entry') IS NOT NULL

@@ -110,6 +110,13 @@ public class OpportunityRepository {
                 (rs, row) -> rs.getObject("owner_id", UUID.class), id).stream().findFirst();
     }
 
+    public boolean unpublish(UUID id) {
+        return jdbc.update("""
+                UPDATE opportunity SET status = 'WITHDRAWN', occupied = 0
+                WHERE id = ? AND status IN ('RECRUITING', 'IN_PROGRESS', 'ENDED')
+                """, id) == 1;
+    }
+
     public boolean withdraw(UUID id) {
         // 拿到行锁后按数据库实时时钟判断。线下活动按首次开始，问卷没有时段，按截止时间判断。
         return jdbc.update("""

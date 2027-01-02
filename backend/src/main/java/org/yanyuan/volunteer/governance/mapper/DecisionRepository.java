@@ -24,6 +24,18 @@ public class DecisionRepository {
         return id;
     }
 
+    public UUID unpublish(UUID operator, UUID opportunity, String reason) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO decision(id, operator_id, action, reason, conclusion)
+                VALUES (:id, :operator, 'UNPUBLISH', :reason, :reason)
+                """, Map.of("id", id, "operator", operator, "reason", reason));
+        jdbc.update("""
+                INSERT INTO decision_opportunity(decision_id, opportunity_id) VALUES (:id, :opportunity)
+                """, Map.of("id", id, "opportunity", opportunity));
+        return id;
+    }
+
     public Map<UUID, String> conclusions(List<UUID> ids) {
         Map<UUID, String> result = new HashMap<>();
         jdbc.query("SELECT request_id, conclusion FROM decision WHERE request_id IN (:ids)",

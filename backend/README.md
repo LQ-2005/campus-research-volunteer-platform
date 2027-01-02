@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V10 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V10 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V11 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V11 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`decision_opportunity`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -180,7 +180,7 @@ V6 按 C05 创建 `organizer_request` 表。部分唯一索引保证同一账号
 - 无有效会话返回 401，非运营入口或无运营权限返回 `403 FORBIDDEN`，CSRF 校验失败返回 403。禁止审核本人申请（`422 SELF_ACTION_NOT_ALLOWED`）。
 - 请求格式错误返回 400，字段非法返回 `422 FIELD_INVALID`，申请不存在返回 `404 RESOURCE_NOT_FOUND`，重复或并发审核仅第一次成功，后续返回 `409 STATE_CONFLICT`。单实例每名运营者每分钟最多 60 次，超限返回 429 和 `Retry-After: 60`。
 - V7 新增 C21 处置、C16 审计和 C17 站内通知表。按账号 ID 顺序加锁后复核权限和申请归属。申请、角色、处置、成功审计及驳回通知同事务提交。越权拒绝在回滚后独立审计。资格申请通过 `decision.request_id` 关联，审计通过 `decision_id` 关联处置。
-- `decision.report_id` 保留可空，待举报表建立后补外键。V10 已补充 `audit_event.application_id` 到报名表的外键。当前仅写入驳回站内通知，通知中心和邮件投递属于后续版本。
+- `decision.report_id` 保留可空，待举报表建立后补外键。V10 已补充 `audit_event.application_id` 到报名表的外键。资格审核驳回和活动下架会写入站内通知，通知中心和邮件投递属于后续版本。
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OrganizerDecisionEndpointTest,HealthEndpointTest" test`，验证并发审核、权限、通知、结论回读、审计失败回滚及 V7 就绪检查。
 
@@ -320,6 +320,23 @@ V9 按 C09 创建 `survey_entry`。详情只返回布尔值 `surveyEntry`，不�
 - 无有效会话返回 401。CSRF 校验失败、资格不足或非本人活动返回 403。越权撤销会记录审计。
 - 开关关闭或活动不存在返回 404。活动已开始、问卷已截止或重复撤销返回 `409 STATE_CONFLICT`。
 - 与发布接口共用账号限流，超过每分钟 60 次返回 429。
+
+## OPP-06 运营者下架违规活动（v0.3，REQ-18、UC-24）
+
+设置 `OPPORTUNITY_UNPUBLISH_ENABLED=true` 启用下架，默认关闭，与组织者撤销开关独立。使用运营入口登录取得的 `YY_SESSION`，携带 `XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头，向 `POST /api/v1/opportunities/{opportunityId}/unpublish` 发送 JSON。
+
+```json
+{"reason":"活动内容违反平台招募规范"}
+```
+
+下架范围按公开检索状态确定，包括 `RECRUITING`、`IN_PROGRESS` 和 `ENDED`。成功返回 200 和状态为 `WITHDRAWN` 的受限详情。下架后活动不再出现在检索结果中，历史链接仍显示下架状态，不开放报名和问卷入口。
+
+V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、释放名额、终止有效报名和待处理邀请、结束候补、写入决定及审计、生成站内通知在同一事务中完成。组织者及本次受影响的用户每人收到一条 `OPPORTUNITY_WITHDRAWN` 通知。下架原因仅存入决定和审计，不向参与者披露。
+
+- 原因须为非空白字符串，最多 500 个字符。原因或活动编号格式错误返回 400。
+- 无有效会话返回 401。CSRF 校验失败、非运营者会话或处置本人活动返回 403。
+- 开关关闭或活动不存在返回 404。重复下架或非公开状态返回 409。
+- 同一运营账号每分钟超过 60 次下架请求返回 429，响应包含 `Retry-After`。
 
 ## V3 活动与时段约束（#79）
 

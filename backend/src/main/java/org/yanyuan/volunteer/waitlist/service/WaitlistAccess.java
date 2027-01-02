@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.waitlist.service;
 
+import java.util.Collection;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -15,7 +16,7 @@ public class WaitlistAccess {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void invalidateForWithdrawal(UUID opportunityId) {
-        records.invalidateForWithdrawal(opportunityId);
+    public Collection<UUID> invalidateForWithdrawal(UUID opportunityId) {
+        return records.invalidateForWithdrawal(opportunityId);
     }
 }

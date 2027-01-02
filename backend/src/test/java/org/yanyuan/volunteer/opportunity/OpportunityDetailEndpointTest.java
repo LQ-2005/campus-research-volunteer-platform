@@ -158,6 +158,16 @@ class OpportunityDetailEndpointTest {
     }
 
     @Test
+    void unpublishIsDisabledByDefault() throws Exception {
+        activity("RECRUITING");
+        String path = PATH + "/" + id + "/unpublish";
+        var csrf = mvc.perform(options(path)).andReturn().getResponse().getCookie("XSRF-TOKEN");
+        mvc.perform(post(path).cookie(session, csrf).header("X-XSRF-TOKEN", csrf.getValue())
+                        .contentType("application/json").content("{\"reason\":\"违规\"}"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
     void withdrawalIsDisabledByDefault() throws Exception {
         activity("RECRUITING");
         String path = PATH + "/" + id + "/withdraw";

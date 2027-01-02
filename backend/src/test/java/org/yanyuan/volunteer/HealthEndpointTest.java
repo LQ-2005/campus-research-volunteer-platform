@@ -29,7 +29,17 @@ class HealthEndpointTest {
     }
 
     @Test
-    void readinessIsUpWhenV1ThroughV10MigrationsAreSuccessful() throws Exception {
+    @Transactional
+    void readinessRequiresDecisionOpportunityAndV11() throws Exception {
+        jdbc.execute("ALTER TABLE decision_opportunity RENAME TO unavailable_link");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+        jdbc.execute("ALTER TABLE unavailable_link RENAME TO decision_opportunity");
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '11'");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void readinessIsUpWhenV1ThroughV11MigrationsAreSuccessful() throws Exception {
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));

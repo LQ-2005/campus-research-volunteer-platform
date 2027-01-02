@@ -1,5 +1,6 @@
 package org.yanyuan.volunteer.notification.service;
 
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -12,6 +13,11 @@ public class OrganizerNotificationService {
 
     public OrganizerNotificationService(OrganizerNotificationRepository notifications) {
         this.notifications = notifications;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void unpublished(Set<UUID> recipients, UUID decision, UUID opportunity) {
+        notifications.unpublished(recipients, decision, opportunity);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
