@@ -83,6 +83,21 @@ public class DisclosureService {
         disclosures.grant(application, version, end.plus(retention), scope, values);
     }
 
+    // WL-01 入队尚无报名主键：快照暂存到候补侧，AAD 绑定候补 ID；排队期间禁止披露，补位时原样转入。
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void grantWaitlist(UUID waitlistId, int version, List<String> scope, List<Rule> rules,
+                              JsonNode contact, JsonNode extra) {
+        var allowed = new HashMap<String, Boolean>();
+        var values = new HashMap<String, byte[]>();
+        for (var rule : rules) {
+            var code = rule.code();
+            allowed.put(code, scope.contains(code));
+            var value = (CONTACT.contains(code) ? contact : extra).get(code);
+            if (value != null) values.put(code, encrypt(waitlistId, code, value.asText()));
+        }
+        disclosures.grantWaitlist(waitlistId, version, allowed, values);
+    }
+
     private byte[] encrypt(UUID application, String code, String value) {
         try {
             byte[] bytes = Base64.getDecoder().decode(key);

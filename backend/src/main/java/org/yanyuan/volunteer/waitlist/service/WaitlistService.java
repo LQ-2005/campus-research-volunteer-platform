@@ -1,0 +1,116 @@
+package org.yanyuan.volunteer.waitlist.service;
+
+import static org.yanyuan.volunteer.application.dto.ApplicationResult.error;
+import static org.yanyuan.volunteer.application.dto.ApplicationResult.invalid;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.yanyuan.volunteer.account.service.AccountAccess;
+import org.yanyuan.volunteer.account.service.AuthService;
+import org.yanyuan.volunteer.application.dto.ApplicationCreateRequest;
+import org.yanyuan.volunteer.application.dto.ApplicationResult;
+import org.yanyuan.volunteer.application.mapper.ApplicationRepository;
+import org.yanyuan.volunteer.application.mapper.IdempotencyRepository;
+import org.yanyuan.volunteer.application.service.EligibilityPolicy;
+import org.yanyuan.volunteer.audit.service.AuditService;
+import org.yanyuan.volunteer.audit.service.DisclosureService;
+import org.yanyuan.volunteer.opportunity.service.OpportunityAccess;
+import org.yanyuan.volunteer.opportunity.service.OpportunityAccess.Snapshot;
+import org.yanyuan.volunteer.waitlist.dto.WaitlistJoinResponse;
+import org.yanyuan.volunteer.waitlist.mapper.WaitlistRepository;
+
+/**
+ * WL-01 加入候补队列：名额已满才可入队，入队不占名额、不向组织者披露，
+ * 仅保存本次模板版本下的快照与本人授权。补位时的复核与顺延由后续增量实现。
+ */
+@Service
+public class WaitlistService {
+    private final AuthService auth;
+    private final AccountAccess accounts;
+    private final OpportunityAccess activities;
+    private final ApplicationRepository applications;
+    private final WaitlistRepository entries;
+    private final IdempotencyRepository requests;
+    private final DisclosureService disclosures;
+    private final AuditService audit;
+    private final Cache<UUID, AtomicInteger> attempts = Caffeine.newBuilder()
+            .maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
+
+    public WaitlistService(AuthService auth, AccountAccess accounts, OpportunityAccess activities,
+                           ApplicationRepository applications, WaitlistRepository entries,
+                           IdempotencyRepository requests, DisclosureService disclosures, AuditService audit) {
+        this.auth = auth;
+        this.accounts = accounts;
+        this.activities = activities;
+        this.applications = applications;
+        this.entries = entries;
+        this.requests = requests;
+        this.disclosures = disclosures;
+        this.audit = audit;
+    }
+
+    private static boolean participant(AuthService.CurrentUser user) {
+        return user.roles().contains("PARTICIPANT") && !user.roles().contains("ADMIN");
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ApplicationResult join(String token, UUID id, ApplicationCreateRequest request, UUID key) {
+        var user = auth.current(token);
+        if (!participant(user)) return error(403, "FORBIDDEN", "仅参与者可加入候补");
+        UUID actor = user.accountId();
+        if (attempts.get(actor, k -> new AtomicInteger()).incrementAndGet() > 60) {
+            return error(429, "TOO_MANY_ATTEMPTS", "候补请求过于频繁");
+        }
+
+        // ADR-003：先锁活动，再锁参与者账号行，之后才登记幂等键并做业务校验。
+        var activity = activities.lockSnapshot(id);
+        var applicant = accounts.lockApplicant(token, actor);
+        if (!participant(applicant.user())) return error(403, "FORBIDDEN", "仅参与者可加入候补");
+        var scope = new IdempotencyRepository.Key(actor, id, key);
+        var replay = requests.begin("WL-01", scope, request.fingerprint(), 201, WaitlistJoinResponse.class);
+        if (replay.isPresent()) return replay.get();
+
+        var result = activity.isEmpty() ? error(404, "RESOURCE_NOT_FOUND", "活动不存在")
+                : enqueue(applicant, activity.get(), request, key);
+        requests.complete("WL-01", scope, result);
+        return result;
+    }
+
+    private ApplicationResult enqueue(AccountAccess.Applicant applicant, Snapshot activity,
+                                      ApplicationCreateRequest request, UUID key) {
+        var user = applicant.user();
+        UUID actor = user.accountId();
+        UUID id = activity.id();
+        if (!activity.open(activities.now())) return error(409, "STATE_CONFLICT", "活动已截止或已开始，无法加入候补");
+        if (!user.profileCompleted()) return error(422, "PROFILE_INCOMPLETE", "请补全基础档案与可参与时段");
+        if (request.templateVersion() == null || request.templateVersion() < 1) return invalid("templateVersion");
+        if (request.templateVersion() != activity.version()) return error(409, "STATE_CONFLICT", "模板已变更，请刷新并重新确认");
+        if (!Boolean.TRUE.equals(request.disclosureConsent())) return invalid("disclosureConsent");
+        String field = disclosures.invalidField(request.contactSnapshot(), request.extraFields(), activity.rules());
+        if (field != null) return invalid(field);
+        if (!EligibilityPolicy.checkEligibility(applicant, activity.eligibility())) {
+            return error(422, "ELIGIBILITY_FAILED", "档案与活动资格要求不符或无法核实");
+        }
+        if (applications.active(id, actor)) return error(409, "STATE_CONFLICT", "已有有效报名，不能加入候补");
+        if (applications.invited(id, actor)) return error(409, "STATE_CONFLICT", "已有待处理邀请，不能加入候补");
+        if (entries.isWaiting(id, actor)) return error(409, "DUPLICATE_APPLICATION", "已在候补队列中");
+        if (activity.remaining() > 0) return error(409, "STATE_CONFLICT", "仍有名额，请直接报名");
+
+        // 队列允许时段重叠，补位时重新核对；入队只写 WAITING 记录与候补侧临时授权，不占名额。
+        UUID waitlistId = UUID.randomUUID();
+        var joined = entries.join(waitlistId, id, actor);
+        disclosures.grantWaitlist(waitlistId, activity.version(), activity.disclosure(), activity.rules(),
+                request.contactSnapshot(), request.extraFields());
+        audit.queued(actor, id, waitlistId, key);
+        return new ApplicationResult(201, new WaitlistJoinResponse(waitlistId, id, entries.title(id),
+                (int) joined.position(), "WAITING", joined.joinedAt(), null));
+    }
+
+    public static class ForbiddenException extends RuntimeException {}
+}

@@ -102,4 +102,11 @@ public class AuditRepository {
                 VALUES (?, ?, ?, ?, 'LIST-02', 'DENIED', '仅本活动组织者可审核报名', ?)
                 """, UUID.randomUUID(), actor, opportunity, application, trace);
     }
+
+    public void appendQueued(UUID actor, UUID opportunity, UUID waitlistId, UUID request) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, action, result, request_id)
+                VALUES (?, ?, ?, 'WL-01', 'WAITING', ?)
+                """, UUID.randomUUID(), actor, opportunity, request);
+    }
 }

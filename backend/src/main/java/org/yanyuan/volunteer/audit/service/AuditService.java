@@ -94,4 +94,9 @@ public class AuditService {
     public void recordDecisionDenied(UUID actor, UUID opportunity, UUID application, UUID traceId) {
         events.appendDecisionDenied(actor, opportunity, application, traceId);
     }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void queued(UUID actor, UUID opportunity, UUID waitlistId, UUID request) {
+        events.appendQueued(actor, opportunity, waitlistId, request);
+    }
 }

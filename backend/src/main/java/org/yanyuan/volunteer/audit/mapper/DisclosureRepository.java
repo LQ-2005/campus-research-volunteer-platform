@@ -32,6 +32,27 @@ public class DisclosureRepository {
                 });
     }
 
+    /** WL-01 候补入队：暂存模板版本、授权时间与逐项快照，allowed 表示披露授权范围。 */
+    public void grantWaitlist(UUID waitlistId, int version, Map<String, Boolean> allowed, Map<String, byte[]> values) {
+        jdbc.update("""
+                INSERT INTO waitlist_consent(waitlist_id, template_version, granted_at)
+                VALUES (?, ?, clock_timestamp())
+                """, waitlistId, version);
+        jdbc.batchUpdate("INSERT INTO waitlist_field(waitlist_id, field_code, allowed) VALUES (?, ?, ?)",
+                allowed.entrySet(), 100, (ps, entry) -> {
+                    ps.setObject(1, waitlistId);
+                    ps.setString(2, entry.getKey());
+                    ps.setBoolean(3, entry.getValue());
+                });
+        jdbc.batchUpdate(
+                "UPDATE waitlist_field SET encrypted_value = ? WHERE waitlist_id = ? AND field_code = ?",
+                values.entrySet(), 100, (ps, value) -> {
+                    ps.setBytes(1, value.getValue());
+                    ps.setObject(2, waitlistId);
+                    ps.setString(3, value.getKey());
+                });
+    }
+
     /** 名单与详情读取：授权行连同披露字段与快照值一次取出，可见性与解密在服务层逐次校验。 */
     public List<Disclosed> load(List<UUID> applications) {
         if (applications.isEmpty()) return List.of();

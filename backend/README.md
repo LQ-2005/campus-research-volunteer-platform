@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V12 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V12 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`decision_opportunity`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry`、`application_value`、`disclosure`、`disclosure_field`、`idempotency_record`、`mail_outbox`、`promotion_event` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V13 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V13 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`decision_opportunity`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry`、`waitlist_consent`、`waitlist_field`、`application_value`、`disclosure`、`disclosure_field`、`idempotency_record`、`mail_outbox`、`promotion_event` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -402,6 +402,17 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 - 响应返回 `200` 和决定后的报名摘要（`applicationId`、`opportunityId`、`opportunityTitle`、`status`、`submittedAt`、`startAt`、`endAt`、`contact`、`contactExpired`），响应带 `Cache-Control: no-store`。
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=DecisionEndpointTest" test`，验证权限与拒绝审计、确认后联系方式披露与名额不变、拒绝释放与补位登记、时段冲突保留预占、状态与活动守卫、幂等回放和请求校验。
+
+## WL-01 加入候补队列（v0.2，REQ-09、REQ-12、REQ-20、UC-10）
+
+名额已满时，参与者携带 `YY_SESSION`、CSRF 凭据和 `Idempotency-Key` 调用 `POST /api/v1/opportunities/{opportunityId}/waitlist`，请求体与 APP-01 相同（`templateVersion`、`contactSnapshot`、`disclosureConsent`、可选 `extraFields`）。受开关 `WAITLIST_ENABLED` 控制（默认关闭，关闭时返回 `404`）；请求路径命中现有 CSRF 过滤规则 `/api/v1/opportunities/*`。
+
+- 仅参与者（`PARTICIPANT` 且非 `ADMIN`）可加入候补，其他身份返回 `403 FORBIDDEN`；活动不存在返回 `404`。按 ADR-003 锁序先锁活动、再锁参与者账号行，之后登记幂等键并做业务校验。
+- 校验顺序与 APP-01 一致：活动必须处于招募中、未截止、未开始（否则 `409 STATE_CONFLICT`）；档案不完整返回 `422 PROFILE_INCOMPLETE`；模板版本不符返回 `409 STATE_CONFLICT` 并要求重新确认；未同意披露或快照字段非法返回 `422 FIELD_INVALID`；资格不符返回 `422 ELIGIBILITY_FAILED`。已有有效报名或待处理邀请返回 `409 STATE_CONFLICT`，同一活动换键重复入队返回 `409 DUPLICATE_APPLICATION`。仍有名额时返回 `409 STATE_CONFLICT`（提示直接报名）；候补队列允许时段重叠，补位时再重新核对。
+- 入队只写 `WAITING` 记录与候补侧临时授权，不占名额、不向组织者披露：V13 新建 `waitlist_consent`（模板版本、授权时间）与 `waitlist_field`（逐项加密快照及 `allowed` 授权范围），快照 AES/GCM 加密且 AAD 绑定候补 ID。票号在活动锁内取当前最大值加一（允许空号），`position` 按该活动仍在 `WAITING` 的票号升序从 1 计算，退出无需批量改号。成功写入 `WL-01 WAITING` 审计。
+- 幂等范围为账号、操作 `WL-01`、活动 ID 与请求键：24 小时内同键重放回放首次状态码与响应体，不重复入队、不改变序号；同键换内容返回 `409 IDEMPOTENCY_KEY_REUSED`。每账号每分钟超过 60 次返回 `429`。成功返回 `201` 和 `waitlistId`、`opportunityId`、`opportunityTitle`、`position`、`status=WAITING`、`joinedAt`（`promotionDeadline` 暂为空，仅在审核补位进入待审时有值），响应带 `Cache-Control: no-store`。
+
+连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=WaitlistJoinEndpointTest" test`，覆盖权限与会话、满员入队与快照加密存储、同键回放与键复用冲突、余量拒绝、模板/授权/资格/档案校验、截止与已开始活动守卫、多人排队序号及已有报名互斥。
 
 ## APP-04 取消报名（v0.2，REQ-08、REQ-09）
 
