@@ -158,6 +158,16 @@ class OpportunityDetailEndpointTest {
     }
 
     @Test
+    void applicationSubmissionDisabledByDefault() throws Exception {
+        activity("RECRUITING");
+        String path = PATH + "/" + id + "/applications";
+        var csrf = mvc.perform(options(path)).andReturn().getResponse().getCookie("XSRF-TOKEN");
+        mvc.perform(post(path).cookie(session, csrf).header("X-XSRF-TOKEN", csrf.getValue())
+                        .header("Idempotency-Key", UUID.randomUUID()).contentType("application/json").content("{}"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
     void unpublishIsDisabledByDefault() throws Exception {
         activity("RECRUITING");
         String path = PATH + "/" + id + "/unpublish";

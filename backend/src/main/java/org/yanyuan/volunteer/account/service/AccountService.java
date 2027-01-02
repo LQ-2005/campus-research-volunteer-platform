@@ -21,6 +21,21 @@ public class AccountService implements AccountAccess {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Applicant lockApplicant(String token, UUID actor) {
+        if (!profiles.lockAccount(actor)) throw new AuthService.UnauthenticatedException();
+        var user = auth.current(token);
+        if (!actor.equals(user.accountId())) throw new AuthService.UnauthenticatedException();
+        return applicant(user);
+    }
+
+    @Override
+    public Applicant applicant(AuthService.CurrentUser user) {
+        return profiles.findDetails(user.accountId()).map(p -> new Applicant(user, p.grade(), p.major(), p.className()))
+                .orElseGet(() -> new Applicant(user, null, null, null));
+    }
+
+    @Override
     public boolean matchesAudience(UUID accountId, List<String> grades, List<String> majors) {
         if (grades.isEmpty() && majors.isEmpty()) return true;
         return profiles.matchesAudience(accountId, grades, majors);

@@ -19,6 +19,13 @@ public class AuditRepository {
                 """, UUID.randomUUID(), actor, opportunity, decision, result, reason, trace);
     }
 
+    public void submitted(UUID actor, UUID opportunity, UUID application, UUID request, String status) {
+        jdbc.update("""
+                INSERT INTO audit_event(id, actor_id, opportunity_id, application_id, action, result, request_id)
+                VALUES (?, ?, ?, ?, 'APP-01', ?, ?)
+                """, UUID.randomUUID(), actor, opportunity, application, status, request);
+    }
+
     public void appendWithdrawal(UUID actor, UUID opportunity, UUID traceId, String result, String reason) {
         jdbc.update("""
                 INSERT INTO audit_event(id, actor_id, opportunity_id, action, result, reason, request_id)

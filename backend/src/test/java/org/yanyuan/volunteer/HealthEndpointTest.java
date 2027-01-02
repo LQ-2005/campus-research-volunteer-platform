@@ -39,7 +39,20 @@ class HealthEndpointTest {
     }
 
     @Test
-    void readinessIsUpWhenV1ThroughV11MigrationsAreSuccessful() throws Exception {
+    @Transactional
+    void readinessRequiresApplicationTablesAndV12() throws Exception {
+        for (String table : java.util.List.of("application_value", "disclosure", "disclosure_field",
+                "idempotency_record", "mail_outbox", "promotion_event")) {
+            jdbc.execute("ALTER TABLE " + table + " RENAME TO unavailable_table");
+            mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+            jdbc.execute("ALTER TABLE unavailable_table RENAME TO " + table);
+        }
+        jdbc.update("UPDATE flyway_schema_history SET success = false WHERE version = '12'");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void readinessIsUpWhenV1ThroughV12MigrationsAreSuccessful() throws Exception {
         mvc.perform(get("/actuator/health/readiness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));

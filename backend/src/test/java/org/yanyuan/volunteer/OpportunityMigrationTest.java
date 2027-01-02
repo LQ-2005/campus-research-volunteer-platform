@@ -54,6 +54,26 @@ class OpportunityMigrationTest {
     }
 
     @Test
+    void upgradeFromV11PreservesApplicationsAndRequiresEncryptedPhone() {
+        flyway("11").migrate();
+        addOwner();
+        UUID id = insert("VOLUNTEER", 5, 1, "DIRECT", "原有活动");
+        UUID application = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO application(id, opportunity_id, participant_id, status, template_version)
+                VALUES (?, ?, ?, 'CONFIRMED', 1)
+                """, application, id, owner);
+        var upgrade = flyway("12");
+        assertEquals(1, upgrade.migrate().migrationsExecuted);
+        assertEquals(0, upgrade.migrate().migrationsExecuted);
+        assertThrows(DataAccessException.class, () -> jdbc.update(
+                "INSERT INTO application_value(application_id, field_code, value_text) VALUES (?, 'phone', 'test')",
+                application));
+        jdbc.update("INSERT INTO application_value(application_id, field_code, encrypted_value) VALUES (?, 'phone', ?)",
+                application, new byte[]{1});
+    }
+
+    @Test
     void upgradeFromV9PreservesActivitiesAndAllowsOnlyOneActiveApplication() {
         flyway("9").migrate();
         addOwner();

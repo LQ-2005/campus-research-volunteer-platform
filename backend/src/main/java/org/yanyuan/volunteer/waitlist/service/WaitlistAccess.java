@@ -15,6 +15,9 @@ public class WaitlistAccess {
         this.records = records;
     }
 
+    public boolean isWaiting(UUID id, UUID actor) { return records.isWaiting(id, actor); }
+    public boolean hasPriority(UUID id) { return records.hasPriority(id); }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Collection<UUID> invalidateForWithdrawal(UUID opportunityId) {
         return records.invalidateForWithdrawal(opportunityId);

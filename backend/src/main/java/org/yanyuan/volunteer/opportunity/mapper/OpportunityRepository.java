@@ -110,6 +110,15 @@ public class OpportunityRepository {
                 (rs, row) -> rs.getObject("owner_id", UUID.class), id).stream().findFirst();
     }
 
+    public boolean occupy(UUID id, int count) {
+        return jdbc.update("""
+                UPDATE opportunity SET occupied = occupied + ?
+                WHERE id = ? AND status = 'RECRUITING' AND deadline_at > clock_timestamp()
+                  AND capacity - occupied >= ?
+                  AND (SELECT min(starts_at) FROM schedule WHERE opportunity_id = ?) > clock_timestamp()
+                """, count, id, count, id) == 1;
+    }
+
     public boolean unpublish(UUID id) {
         return jdbc.update("""
                 UPDATE opportunity SET status = 'WITHDRAWN', occupied = 0

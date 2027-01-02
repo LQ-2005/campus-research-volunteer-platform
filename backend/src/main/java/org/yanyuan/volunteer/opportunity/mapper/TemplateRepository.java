@@ -19,6 +19,17 @@ public class TemplateRepository {
     public record Snapshot(int version, boolean candidatePool, String consentNotice, String dataUsage,
                            String confidentiality, List<String> disclosureFields) {}
 
+    public record Rule(String code, boolean required, String type) {}
+
+    public List<Rule> applicationRules(UUID id) {
+        return jdbc.query("""
+                SELECT field_code, bool_or(required) AS required,
+                       coalesce(max(data_type) FILTER (WHERE purpose = 'APPLY'), max(data_type)) AS data_type
+                FROM template_field WHERE opportunity_id = ? AND purpose IN ('APPLY', 'DISCLOSE')
+                GROUP BY field_code ORDER BY field_code
+                """, (rs, row) -> new Rule(rs.getString(1), rs.getBoolean(2), rs.getString(3)), id);
+    }
+
     public Snapshot findByOpportunity(UUID id) {
         return jdbc.query("""
                 SELECT version, candidate_pool, consent_notice, data_use_notice, confidentiality_notice,

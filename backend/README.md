@@ -34,7 +34,7 @@ docker exec campus-postgres psql -U campus -d campus -c "SELECT version, script,
 docker exec campus-postgres psql -U campus -d campus -c "\dt"
 ```
 
-V1～V11 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V11 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`decision_opportunity`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
+V1～V12 成功时，历史表中对应版本的 `success` 均为 `t`。就绪端点检查应用状态、数据库连接、V1～V12 成功记录，以及 `account`、`role_assignment`、`opportunity`、`schedule`、`oauth_identity`、`profile`、`profile_tag`、`availability`、`organizer_request`、`decision`、`decision_opportunity`、`audit_event`、`notification`、`template`、`template_field`、`survey_entry`、`application`、`invitation`、`waitlist_entry`、`application_value`、`disclosure`、`disclosure_field`、`idempotency_record`、`mail_outbox`、`promotion_event` 表。全部正常时返回 HTTP 200 和 `UP`。缺少迁移记录或任一依赖表时返回 HTTP 503。启动迁移失败时应用可能直接退出，应先查看启动日志。
 
 ## Swagger UI 接口调试
 
@@ -337,6 +337,29 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 - 无有效会话返回 401。CSRF 校验失败、非运营者会话或处置本人活动返回 403。
 - 开关关闭或活动不存在返回 404。重复下架或非公开状态返回 409。
 - 同一运营账号每分钟超过 60 次下架请求返回 429，响应包含 `Retry-After`。
+
+## APP-01 提交活动报名（v0.2，UC-07、UC-08）
+
+默认关闭，设置 `APPLICATION_SUBMIT_ENABLED=true` 启用。启用前通过 `APPLICATION_SNAPSHOT_KEY` 提供独立的 32 字节随机密钥的 Base64 编码，跨重启保持一致，勿提交到仓库。缺少有效密钥时，需要保存快照字段的报名会失败并回滚。
+
+参与者携带 `YY_SESSION`、`XSRF-TOKEN` Cookie 和同值的 `X-XSRF-TOKEN` 请求头，请求 `POST /api/v1/opportunities/{opportunityId}/applications`。每次新报名生成一个 UUID 放入 `Idempotency-Key` 请求头。先通过详情确认当前模板版本及披露范围。以下示例适用于声明披露年级的活动。
+
+```json
+{
+  "templateVersion": 1,
+  "contactSnapshot": {"grade": "2025"},
+  "disclosureConsent": true,
+  "extraFields": {}
+}
+```
+
+- 仅调研、志愿活动可报名。详情中的 `viewerCanApply` 提供入口提示，提交时在活动和参与者账号加锁后重新校验。已确认活动的任意时段交叉均拦截，首尾相接允许。待处理邀请和候补不得重复占额。
+- 资格要求目前为自由文本。空条件、无、不限、在校生、本校在读学生按完整档案处理。年级、专业和班级支持档案原值或带中文字段名前缀的精确匹配，如 `专业：数学`。无法核实的其他文本暂返回 `ELIGIBILITY_FAILED`。报名表自填内容不改变资格判断。
+- 返回 201 和 `applicationId`、`status`、`remainingSeats`、`waitlistAvailable`。直接确认返回 `CONFIRMED`，审核预占返回 `PENDING`，均占一席。审核截止暂取 `APPLICATION_REVIEW_WINDOW`（默认 24h）与首次开始时间中较早的时点。
+- V12 新增快照、披露授权及字段范围、幂等记录、补位事件和邮件待发表。仅保存模板声明的报名或披露字段，值使用 AES-GCM 加密，披露范围限于 DISCLOSE 字段。保留截止暂定为最后时段结束加 `APPLICATION_RETENTION`（默认 30d）。直接确认时写入站内通知，邮箱已验证且开启通知时同事务写邮件待发任务。此接口不执行邮件投递、到期清理或候补补位。
+- 同账号、同活动、同键、同内容在 24 小时内回放首次业务结果。调整内容后使用新键，网络中断或事务失败时使用原键重试。同键改内容返回 `409 IDEMPOTENCY_KEY_REUSED`。
+- 缺少或非法幂等键返回 400。无会话返回 401，非参与者或 CSRF 校验失败返回 403。功能关闭或活动不存在返回 404。超过每账号每分钟 60 次返回 429。
+- 满额或已有优先补位返回 `409 SEAT_FULL`，`details[0].waitlistAvailable=true`。时段冲突返回 `409 SCHEDULE_CONFLICT` 和冲突活动、时段。重复报名返回 `409 DUPLICATE_APPLICATION`。活动不可报名或模板版本过期返回 `409 STATE_CONFLICT`。档案不全、资格不符、未明确授权或模板字段无效返回 422。
 
 ## V3 活动与时段约束（#79）
 

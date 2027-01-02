@@ -25,6 +25,11 @@ public class AuditService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void submitted(UUID actor, UUID opportunity, UUID application, UUID request, String status) {
+        events.submitted(actor, opportunity, application, request, status);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void recordWithdrawal(UUID actor, UUID opportunity) {
         events.appendWithdrawal(actor, opportunity, UUID.randomUUID(), "SUCCESS", "组织者撤销活动");
     }

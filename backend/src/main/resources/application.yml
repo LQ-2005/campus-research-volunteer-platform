@@ -21,6 +21,11 @@ springdoc:
       enabled: true
 
 app:
+  application:
+    enabled: ${APPLICATION_SUBMIT_ENABLED:false}
+    review-window: ${APPLICATION_REVIEW_WINDOW:24h}
+    retention: ${APPLICATION_RETENTION:30d}
+    snapshot-key: ${APPLICATION_SNAPSHOT_KEY:}
   opportunity:
     withdraw-enabled: ${OPPORTUNITY_WITHDRAW_ENABLED:false}
     unpublish-enabled: ${OPPORTUNITY_UNPUBLISH_ENABLED:false}

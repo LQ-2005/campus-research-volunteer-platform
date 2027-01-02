@@ -6,10 +6,12 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.yanyuan.volunteer.account.service.AuthService;
+import org.yanyuan.volunteer.application.service.ApplicationService;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityCreateRequest.Schedule;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityDetail;
 import org.yanyuan.volunteer.opportunity.dto.OpportunityFilter;
@@ -28,10 +30,15 @@ public class OpportunityQueryService {
     private final ScheduleRepository schedules;
     private final TemplateRepository templates;
     private final SurveyEntryVisibility surveys;
+    private final ApplicationService applications;
+    private final boolean applicationsEnabled;
 
     public OpportunityQueryService(AuthService auth, OpportunityRepository opportunities,
                                    ScheduleRepository schedules, TemplateRepository templates,
-                                   SurveyEntryVisibility surveys) {
+                                   SurveyEntryVisibility surveys, ApplicationService applications,
+                                   @Value("${app.application.enabled}") boolean applicationsEnabled) {
+        this.applications = applications;
+        this.applicationsEnabled = applicationsEnabled;
         this.auth = auth;
         this.opportunities = opportunities;
         this.schedules = schedules;
@@ -55,13 +62,16 @@ public class OpportunityQueryService {
         List<Schedule> slots = survey ? List.of() : schedules.findByOpportunity(id);
         var first = slots.isEmpty() ? null : slots.getFirst();
         var end = slots.stream().map(Schedule::endAt).max(Instant::compareTo).orElse(null);
-        // v0.1 尚未开放报名，viewerCanApply 与发布响应一致。问卷入口独立判断。
+        boolean canApply = applicationsEnabled && !survey && first != null && activity.remaining() > 0
+                && "RECRUITING".equals(activity.status()) && activity.deadline().isAfter(opportunities.currentTime())
+                && first.startAt().isAfter(opportunities.currentTime())
+                && applications.canApply(viewer, id, activity.eligibility(), slots);
         return new OpportunityDetail(id, activity.title(), activity.kind(), activity.status(),
                 first == null ? null : first.startAt(), end, first == null ? null : first.location(),
                 activity.capacity(), activity.remaining(), activity.mode(), template.candidatePool(),
                 activity.deadline(), activity.description(), slots, activity.eligibility(), activity.materials(),
                 survey ? List.of() : template.disclosureFields(), template.consentNotice(), template.dataUsage(),
-                template.confidentiality(), surveyEntry, template.version(), false, false, null);
+                template.confidentiality(), surveyEntry, template.version(), canApply, false, null);
     }
 
     public static class NotFoundException extends RuntimeException {}

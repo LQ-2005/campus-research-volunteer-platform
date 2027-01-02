@@ -13,6 +13,20 @@ public class WaitlistRepository {
         this.jdbc = jdbc;
     }
 
+    public boolean isWaiting(UUID id, UUID actor) {
+        return jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM waitlist_entry
+                    WHERE opportunity_id = ? AND participant_id = ? AND status = 'WAITING')
+                """, Boolean.class, id, actor);
+    }
+
+    public boolean hasPriority(UUID id) {
+        return jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM waitlist_entry WHERE opportunity_id = ? AND status = 'WAITING')
+                   AND EXISTS (SELECT 1 FROM promotion_event WHERE opportunity_id = ? AND status = 'PENDING')
+                """, Boolean.class, id, id);
+    }
+
     public List<UUID> invalidateForWithdrawal(UUID id) {
         return jdbc.queryForList("""
                 UPDATE waitlist_entry SET status = 'EXPIRED', reason = '活动撤销'
