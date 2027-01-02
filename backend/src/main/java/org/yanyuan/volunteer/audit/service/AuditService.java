@@ -24,6 +24,16 @@ public class AuditService {
         events.appendUnpublish(actor, opportunity, decision, "SUCCESS", reason, UUID.randomUUID());
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordApplicationViewDenied(UUID actor, UUID opportunity, UUID application, UUID trace) {
+        events.applicationView(actor, opportunity, application, "DENIED", "无报名详情查看权限", trace);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordApplicationView(UUID actor, UUID opportunity, UUID application) {
+        events.applicationView(actor, opportunity, application, "SUCCESS", null, UUID.randomUUID());
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public void submitted(UUID actor, UUID opportunity, UUID application, UUID request, String status) {
         events.submitted(actor, opportunity, application, request, status);

@@ -30,18 +30,26 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.yanyuan.volunteer.account.service.AuthService;
 import org.yanyuan.volunteer.application.dto.ApplicationCreateRequest;
+import org.yanyuan.volunteer.application.dto.ApplicationDetail;
 import org.yanyuan.volunteer.application.dto.ApplicationResult;
 import org.yanyuan.volunteer.application.dto.PageOfApplications;
+import org.yanyuan.volunteer.application.service.ApplicationQueryService;
 import org.yanyuan.volunteer.application.service.ApplicationService;
+import org.yanyuan.volunteer.audit.service.AuditService;
 
 @RestController
 public class ApplicationController {
     private static final Logger log = LoggerFactory.getLogger(ApplicationController.class);
     private final ApplicationService applications;
+    private final ApplicationQueryService details;
+    private final AuditService audit;
     private final boolean enabled;
 
-    public ApplicationController(ApplicationService applications, @Value("${app.application.enabled}") boolean enabled) {
+    public ApplicationController(ApplicationService applications, ApplicationQueryService details, AuditService audit,
+                                 @Value("${app.application.enabled}") boolean enabled) {
         this.applications = applications;
+        this.details = details;
+        this.audit = audit;
         this.enabled = enabled;
     }
 
@@ -81,8 +89,35 @@ public class ApplicationController {
                 .body(applications.listMine(token, status, page, size));
     }
 
+    @Operation(operationId = "getApplicationDetail", summary = "APP-03 查看单条报名", tags = "匹配与报名")
+    @ApiResponse(responseCode = "200", content = @Content(schema =
+            @Schema(implementation = ApplicationDetail.class)))
+    @GetMapping("/api/v1/applications/{applicationId}")
+    public ResponseEntity<?> getApplicationDetail(@CookieValue(name = "YY_SESSION", required = false) String token,
+            @PathVariable UUID applicationId) {
+        if (!enabled) return missing();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(details.getDetail(token, applicationId));
+    }
+
     private ResponseEntity<?> missing() {
         return response(error(404, "RESOURCE_NOT_FOUND", "资源不存在"));
+    }
+
+    @ExceptionHandler(ApplicationQueryService.NotFoundException.class)
+    ResponseEntity<?> applicationNotFound() {
+        return response(error(404, "RESOURCE_NOT_FOUND", "报名不存在"));
+    }
+
+    @ExceptionHandler(ApplicationQueryService.DeniedException.class)
+    ResponseEntity<?> applicationDenied(ApplicationQueryService.DeniedException ex) {
+        var result = error(403, "FORBIDDEN", "无权查看该报名");
+        var traceId = ((ApplicationResult.ErrorBody) result.body()).traceId();
+        try {
+            audit.recordApplicationViewDenied(ex.actor(), ex.opportunity(), ex.application(), traceId);
+        } catch (RuntimeException failure) {
+            log.error("APP-03 denied audit failed, traceId={}, exception={}", traceId, failure.getClass().getName());
+        }
+        return response(result);
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MissingRequestHeaderException.class})
@@ -92,6 +127,9 @@ public class ApplicationController {
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<?> invalidParameter(MethodArgumentTypeMismatchException ex) {
+        if ("applicationId".equals(ex.getName())) {
+            return enabled ? response(error(404, "RESOURCE_NOT_FOUND", "报名不存在")) : missing();
+        }
         if ("opportunityId".equals(ex.getName()) && !enabled) return missing();
         return response(error(400, "INVALID_REQUEST", "请求参数类型错误", ex.getName(), List.of()));
     }

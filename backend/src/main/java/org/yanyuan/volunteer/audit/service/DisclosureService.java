@@ -9,12 +9,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -26,6 +29,7 @@ import org.yanyuan.volunteer.opportunity.service.OpportunityAccess.Rule;
 @Service
 public class DisclosureService {
     private static final Set<String> CONTACT = Set.of("name", "phone", "grade", "major", "className");
+    private static final Set<String> OUTPUT_CONTACT = Set.of("name", "phone");
     private final DisclosureRepository disclosures;
     private final String key;
     private final Duration retention;
@@ -80,6 +84,54 @@ public class DisclosureService {
             if (value != null) values.put(code, encrypt(application, code, value.asText()));
         }
         disclosures.grant(application, version, end.plus(retention), scope, values);
+    }
+
+    public enum Viewer { SELF, ORGANIZER, OPERATOR }
+
+    public record ContactView(Map<String, String> fields, boolean expired) {
+        static final ContactView NONE = new ContactView(Map.of(), false);
+    }
+
+    // 按角色与阶段读取已授权的联系方式字段；保留期外或已撤销时不再解密快照。
+    public ContactView contact(UUID applicationId, Viewer viewer, boolean statusConfirmed,
+                               Collection<String> declaredFields, Instant now) {
+        var grant = disclosures.find(applicationId);
+        if (grant.isEmpty()) return ContactView.NONE;
+        var disclosure = grant.get();
+        boolean expired = !disclosure.retainUntil().isAfter(now);
+        if (expired || disclosure.revokedAt() != null) return new ContactView(Map.of(), expired);
+        if (viewer == Viewer.SELF) return new ContactView(readFields(applicationId, OUTPUT_CONTACT), false);
+        if (viewer != Viewer.ORGANIZER || !statusConfirmed || !"CONFIRMED".equals(disclosure.visiblePhase())) {
+            return new ContactView(Map.of(), false);
+        }
+        var allowed = disclosure.fields().stream().filter(declaredFields::contains).toList();
+        return new ContactView(readFields(applicationId, allowed), false);
+    }
+
+    private Map<String, String> readFields(UUID applicationId, Collection<String> allowed) {
+        var fields = allowed.stream().filter(OUTPUT_CONTACT::contains).distinct().toList();
+        if (fields.isEmpty()) return Map.of();
+        var stored = disclosures.values(applicationId, fields);
+        var visible = new LinkedHashMap<String, String>();
+        for (String field : fields) {
+            byte[] data = stored.get(field);
+            if (data != null) visible.put(field, decrypt(applicationId, field, data));
+        }
+        return visible;
+    }
+
+    private String decrypt(UUID application, String code, byte[] data) {
+        try {
+            byte[] bytes = Base64.getDecoder().decode(key);
+            if (bytes.length != 32) throw new IllegalStateException("报名快照密钥配置无效");
+            if (data.length <= 12) throw new IllegalStateException("报名快照密文无效");
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(bytes, "AES"), new GCMParameterSpec(128, data, 0, 12));
+            cipher.updateAAD((application + ":" + code).getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(data, 12, data.length - 12), StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException | IllegalArgumentException ex) {
+            throw new IllegalStateException("无法读取报名快照", ex);
+        }
     }
 
     private byte[] encrypt(UUID application, String code, String value) {

@@ -47,4 +47,8 @@ public class OpportunityAccess {
     }
 
     public Instant now() { return activities.currentTime(); }
+
+    public List<String> disclosureFields(UUID opportunityId) {
+        return templates.findByOpportunity(opportunityId).disclosureFields();
+    }
 }

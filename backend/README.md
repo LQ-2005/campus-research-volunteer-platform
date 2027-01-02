@@ -377,6 +377,14 @@ V11 新增 `decision_opportunity`，将处置决定关联到活动。下架、�
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=MyApplicationsEndpointTest" test`，验证权限、本人隔离、状态筛选、时段摘要与分页。
 
+## APP-03 查看单条报名（v0.2，UC-13、UC-20）
+
+与 APP-01 共用 `APPLICATION_SUBMIT_ENABLED` 开关和 `APPLICATION_SNAPSHOT_KEY`。携带 `YY_SESSION` 请求 `GET /api/v1/applications/{applicationId}`，响应不缓存。
+
+- 本人查看返回完整详情，`contact` 从加密快照解密 `name`、`phone`；该活动组织者仅返回模板 `DISCLOSE` 字段与当前状态，仅报名处于 `CONFIRMED`、`COMPLETED` 或 `ABSENT` 且披露阶段允许时返回已授权字段，未确认阶段不返回联系方式；运营者只读且始终不返回联系方式。其他账号返回 `403 FORBIDDEN`，并以独立事务写入 `APP-03` 拒绝审计；组织者和运营者的成功查看写入 `APP-03` 成功审计，本人查看不写审计。
+- 披露已撤销（`revoked_at` 非空）或超过 `retain_until` 时不再解密快照，`contact` 为空；仅保留期届满时 `contactExpired=true`，对所有角色生效。
+- 未登录返回 401，报名不存在或路径中的报名编号格式无效返回 404，功能关闭返回 404。本接口只读，不执行到期清理或状态变更；`conflict` 字段当前为 `null`，改期冲突复核在后续联动任务中补充。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。
