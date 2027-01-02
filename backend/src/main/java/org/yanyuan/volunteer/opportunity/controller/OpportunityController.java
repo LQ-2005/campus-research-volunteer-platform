@@ -57,6 +57,24 @@ public class OpportunityController {
                 .body(queries.search(token, type, keyword, timeFrom, timeTo, page, size));
     }
 
+    @Operation(operationId = "listMyOpportunities", summary = "OPP-07 查看本人发布的活动", tags = "机会与模板")
+    @GetMapping("/api/v1/me/opportunities")
+    public ResponseEntity<PageOfOpportunitySummaries> listMyOpportunities(
+            @CookieValue(name = "YY_SESSION", required = false) String token,
+            @Parameter(schema = @Schema(implementation = OpportunityQueryService.OpportunityStatus.class))
+            @RequestParam(required = false) String status,
+            @Parameter(schema = @Schema(minimum = "1")) @RequestParam(defaultValue = "1") int page,
+            @Parameter(schema = @Schema(minimum = "1", maximum = "20")) @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(queries.listMine(token, status, page, size));
+    }
+
+    @ExceptionHandler(OpportunityQueryService.OrganizerRequiredException.class)
+    ResponseEntity<OpportunityError> organizerRequired(OpportunityQueryService.OrganizerRequiredException ex) {
+        var response = error(403, "FORBIDDEN", "仅组织者可查看本人发布的活动", null);
+        audit.recordAccessDenied(ex.actor(), "OPP-07", response.getBody().traceId());
+        return response;
+    }
+
     @ExceptionHandler(OpportunityQueryService.InvalidFilterException.class)
     ResponseEntity<OpportunityError> invalidFilter(OpportunityQueryService.InvalidFilterException ex) {
         return error(422, "FIELD_INVALID", "活动筛选条件无效", ex.field());

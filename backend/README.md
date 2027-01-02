@@ -260,6 +260,14 @@ GET /api/v1/opportunities?type=VOLUNTEER&keyword=图书&timeFrom=2030-05-01T00:0
 
 连接测试库后执行 `mvn -B -ntp -f backend/pom.xml "-Dtest=OpportunitySearchEndpointTest" test`，验证发布后跨账号检索、可见状态、组合筛选、时段去重和 500 条数据分页。NFR-02 性能复测需在隔离库中准备 500 条公开活动，登录后每页请求 20 条，预热后轮询 25 页，统计 HTTP 响应时间 P95 和错误率。
 
+## OPP-07 查看本人发布的活动（REQ-01、REQ-02、UC-17、UC-19）
+
+组织者携带 `YY_SESSION` 调用 `GET /api/v1/me/opportunities?status=DRAFT&page=1&size=20`，无需 CSRF 请求头。归属账号从会话确定，列表和总数均只统计本人活动。省略 `status` 返回全部状态，包括非公开记录。
+
+状态可选 `DRAFT`、`PENDING_REVIEW`、`REJECTED`、`RECRUITING`、`IN_PROGRESS`、`ENDED`、`WITHDRAWN`。分页、排序和摘要结构与 OPP-01 一致，默认第 1 页，每页 20 条。无匹配时返回 200 和空列表。
+
+未登录返回 `401 UNAUTHENTICATED`，无组织者资格或运营者访问返回 `403 FORBIDDEN` 并记录审计。状态非法、页码小于 1 或每页数量超出 1 至 20 返回 `422 FIELD_INVALID`。
+
 ## V3 活动与时段约束（#79）
 
 V3 保留 V1/V2 和现有 `application_mode` 列名，按类型约束容量：问卷的容量、报名模式须为空且占用为 0；调研和志愿须有正容量、DIRECT/REVIEW 模式，且占用不超过容量。报名模式不再有默认值，发布时应显式传入。新活动默认 DRAFT，标题最长 120；时段地点可空，同活动的起止时间组合唯一。

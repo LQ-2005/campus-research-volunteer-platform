@@ -67,6 +67,56 @@ class OpportunitySearchEndpointTest {
                 """, UUID.randomUUID(), id, day, day, location);
     }
 
+    private static final String MINE = "/api/v1/me/opportunities";
+
+    private void grantOrganizer() {
+        jdbc.update("INSERT INTO role_assignment(account_id, role, effective_at) VALUES (?, 'ORGANIZER', now())", account);
+    }
+
+    @Test
+    void mineScopesCountsAndNonPublicRowsToCurrentOrganizer() throws Exception {
+        grantOrganizer();
+        UUID other = UUID.randomUUID();
+        jdbc.update("INSERT INTO account(id) VALUES (?)", other);
+        jdbc.update("UPDATE opportunity SET owner_id = ? WHERE id = ?", other, activity("DRAFT", "他人"));
+        UUID draft = activity("DRAFT", "本人");
+        for (String state : List.of("PENDING_REVIEW", "REJECTED", "WITHDRAWN", "RECRUITING", "IN_PROGRESS", "ENDED")) {
+            activity(state, state);
+        }
+        mvc.perform(get(MINE).cookie(session).param("ownerId", other.toString()))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.total").value(7)).andExpect(jsonPath("$.items.length()").value(7))
+                .andExpect(jsonPath("$.items[6].status").value("ENDED"));
+        mvc.perform(get(MINE).cookie(session).param("status", "DRAFT"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].opportunityId").value(draft.toString()));
+        mvc.perform(get(MINE).cookie(session).param("page", "3").param("size", "3"))
+                .andExpect(jsonPath("$.totalPages").value(3)).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].status").value("ENDED"));
+    }
+
+    @Test
+    void mineRequiresLoginAndAuditsDeniedAccess() throws Exception {
+        mvc.perform(get(MINE)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mvc.perform(get(MINE).cookie(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM audit_event WHERE actor_id = ? AND action = 'OPP-07' AND result = 'DENIED'
+                """, Integer.class, account));
+        grantOrganizer();
+        mvc.perform(get(MINE).cookie(session)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        jdbc.update("UPDATE role_assignment SET status = 'REVOKED' WHERE account_id = ? AND role = 'ORGANIZER'", account);
+        mvc.perform(get(MINE).cookie(session)).andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"status,UNKNOWN", "page,0", "size,21", "page,abc"})
+    void mineRejectsInvalidFilters(String field, String value) throws Exception {
+        grantOrganizer();
+        mvc.perform(get(MINE).cookie(session).param(field, value)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("FIELD_INVALID")).andExpect(jsonPath("$.field").value(field));
+    }
+
     @Test
     void publicStatesSortByEndedThenStartThenId() throws Exception {
         for (String hidden : List.of("DRAFT", "PENDING_REVIEW", "REJECTED", "WITHDRAWN")) {

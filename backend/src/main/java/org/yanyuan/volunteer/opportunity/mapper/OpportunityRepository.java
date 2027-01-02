@@ -47,15 +47,30 @@ public class OpportunityRepository {
             }
             where.append(")");
         }
+        return summaries(where.toString(), args, filter.page(), filter.size());
+    }
+
+    public PageOfOpportunitySummaries listMine(UUID owner, String status, int page, int size) {
+        var args = new ArrayList<Object>();
+        args.add(owner);
+        String where = " WHERE o.owner_id = ?";
+        if (status != null) {
+            where += " AND o.status = ?";
+            args.add(status);
+        }
+        return summaries(where, args, page, size);
+    }
+
+    private PageOfOpportunitySummaries summaries(String where, List<Object> args, int page, int size) {
         long total = jdbc.queryForObject("SELECT count(*) FROM opportunity o" + where, Long.class, args.toArray());
-        long offset = (filter.page() - 1L) * filter.size();
-        long pages = Math.ceilDiv(total, filter.size());
+        long offset = (page - 1L) * size;
+        long pages = Math.ceilDiv(total, size);
         if (offset >= total) {
-            return new PageOfOpportunitySummaries(List.of(), filter.page(), filter.size(), total, pages);
+            return new PageOfOpportunitySummaries(List.of(), page, size, total, pages);
         }
 
         // 先按活动分页，再批量取得本页的时段摘要。无时段的问卷也可按类型或关键词检索。
-        args.add(filter.size());
+        args.add(size);
         args.add(offset);
         var items = jdbc.query("""
                 WITH selected AS (
@@ -83,7 +98,7 @@ public class OpportunityRepository {
                     end == null ? null : end.toInstant(), rs.getString("location"), rs.getObject("capacity", Integer.class),
                     rs.getObject("remaining", Integer.class), rs.getString("application_mode"), rs.getBoolean("candidate_pool"));
         }, args.toArray());
-        return new PageOfOpportunitySummaries(items, filter.page(), filter.size(), total, pages);
+        return new PageOfOpportunitySummaries(items, page, size, total, pages);
     }
 
     public Instant currentTime() {
